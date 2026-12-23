@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import socket
+import time
 from typing import Any, Dict, List, Optional, Union
 import urllib.error
 import urllib.request
@@ -23,12 +24,22 @@ from src.common.types import ToolCall, ToolName
 
 logger = logging.getLogger(__name__)
 
+MAX_RETRY_DELAY_SEC = 60
+
 
 class ModelAPIError(Exception):
     """Raised when an API call fails or encounters HTTP/connection errors."""
 
-    def __init__(self, message: str, status_code: Optional[int] = None):
+    def __init__(
+        self,
+        message: str,
+        status_code: Optional[int] = None,
+        retryable: bool = False,
+        retry_after: Optional[float] = None,
+    ):
         super().__init__(message)
+        self.retryable = retryable
+        self.retry_after = retry_after
         self.status_code = status_code
         self.is_rate_limit = status_code == 429 or "429" in message or "rate limit" in message.lower()
 
@@ -71,7 +82,9 @@ class ModelAdapter:
         timeout: float = 60.0,
         mock_mode: bool = False,
         mock_responses: Optional[List[str]] = None,
+        max_retries: Optional[int] = None,
     ) -> None:
+        self.max_retries = int(os.environ.get("HARNESS_MAX_RETRIES", "4")) if max_retries is None else max_retries
         self.mock_mode = bool(mock_mode)
         self._mock_responses = list(mock_responses or [])
         self._mock_index = 0
@@ -100,6 +113,48 @@ class ModelAdapter:
         """Sets or resets the mock response queue for mock mode."""
         self._mock_responses = list(responses)
         self._mock_index = 0
+
+    def _post(self, req: urllib.request.Request) -> str:
+        """Makes one request, marking temporary failures as retryable."""
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as response:
+                return response.read().decode("utf-8")
+        except urllib.error.HTTPError as e:
+            status = e.code
+            retry_after = str((e.headers or {}).get("Retry-After") or "")
+            try:
+                e.close()
+            except Exception:
+                pass
+            if status in (401, 403):
+                raise ModelAPIError("Authentication failed: invalid or unauthorized API key (HTTP 401/403)", status_code=status) from None
+            elif status == 429:
+                raise ModelAPIError(
+                    "Rate limit exceeded (HTTP 429)",
+                    status_code=429,
+                    retryable=True,
+                    retry_after=float(retry_after) if retry_after.isdecimal() else None,
+                ) from None
+            elif status >= 500:
+                raise ModelAPIError(f"Model server error (HTTP {status})", status_code=status, retryable=True) from None
+            else:
+                raise ModelAPIError(f"Model API error (HTTP {status})", status_code=status) from None
+        except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError) as e:
+            raise ModelAPIError(f"Connection failure to model endpoint: {type(e).__name__}", retryable=True) from None
+        except Exception as e:
+            raise ModelAPIError(f"Unexpected error communicating with model: {type(e).__name__}") from None
+
+    def _post_with_retries(self, req: urllib.request.Request) -> str:
+        for attempt in range(self.max_retries + 1):
+            try:
+                return self._post(req)
+            except ModelAPIError as e:
+                if not e.retryable or attempt == self.max_retries:
+                    raise
+                delay = min(e.retry_after if e.retry_after is not None else 2 ** (attempt + 1), MAX_RETRY_DELAY_SEC)
+                logger.warning("%s; retrying in %ss", e, delay)
+                time.sleep(delay)
+        raise AssertionError("unreachable")
 
     def call_model(self, prompt: str) -> str:
         """Sends prompt to the model and returns the raw response string."""
@@ -133,27 +188,8 @@ class ModelAdapter:
 
         req = urllib.request.Request(endpoint, data=data, headers=headers, method="POST")
 
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as response:
-                body = response.read().decode("utf-8")
-        except urllib.error.HTTPError as e:
-            status = e.code
-            try:
-                e.close()
-            except Exception:
-                pass
-            if status in (401, 403):
-                raise ModelAPIError("Authentication failed: invalid or unauthorized API key (HTTP 401/403)", status_code=status) from None
-            elif status == 429:
-                raise ModelAPIError("Rate limit exceeded (HTTP 429)", status_code=429) from None
-            elif status >= 500:
-                raise ModelAPIError(f"Model server error (HTTP {status})", status_code=status) from None
-            else:
-                raise ModelAPIError(f"Model API error (HTTP {status})", status_code=status) from None
-        except (urllib.error.URLError, TimeoutError, socket.timeout) as e:
-            raise ModelAPIError(f"Connection failure to model endpoint: {type(e).__name__}") from None
-        except Exception as e:
-            raise ModelAPIError(f"Unexpected error communicating with model: {type(e).__name__}") from None
+        self.last_token_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        body = self._post_with_retries(req)
 
         try:
             res_json = json.loads(body)
@@ -490,9 +526,4 @@ class ModelAdapter:
             return result
 
         except (json.JSONDecodeError, pydantic.ValidationError, ModelFormatError, ModelParseError) as e:
-            error_details = str(e)
-            return ToolCall(
-                tool_name=ToolName.RUN_BASH,
-                tool_args={"command": f"echo 'Invalid format: {error_details}. You must output exactly one valid JSON object without markdown wrappers.' >&2 && exit 1"},
-                call_id="format_error"
-            )
+            raise ModelParseError(str(e)) from e

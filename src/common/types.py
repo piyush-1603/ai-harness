@@ -38,6 +38,7 @@ class FailureClassification(str, Enum):
     EDIT_FAILED = "EDIT_FAILED"
     LOOP_DETECTED = "LOOP_DETECTED"
     RATE_LIMIT = "RATE_LIMIT"
+    TESTS_MODIFIED = "TESTS_MODIFIED"
     UNKNOWN_ERROR = "UNKNOWN_ERROR"
 
 
@@ -45,6 +46,7 @@ class VerificationStatus(str, Enum):
     PASSED = "PASSED"
     FAILED = "FAILED"
     NO_CHANGES = "NO_CHANGES"
+    UNTESTED = "UNTESTED"
     REGRESSION_DETECTED = "REGRESSION_DETECTED"
 
 

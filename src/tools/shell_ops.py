@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import shlex
 import signal
 import subprocess
@@ -18,6 +19,7 @@ from src.common.types import ToolName, ToolResult
 from src.tools.file_ops import resolve_workspace_path, truncate_output
 
 DEFAULT_TIMEOUT_SEC = 60
+CREDENTIAL_ENV = re.compile(r"(API_KEY|_TOKEN|_SECRET|_ACCESS_KEY)$", re.IGNORECASE)
 
 
 def _run_subprocess(
@@ -31,7 +33,7 @@ def _run_subprocess(
     Returns (exit_code, combined_output, error_message, duration_sec).
     """
     start_time = time.perf_counter()
-    full_env = {**os.environ, **(env or {})}
+    full_env = {k: v for k, v in os.environ.items() if not CREDENTIAL_ENV.search(k)} | (env or {})
 
     try:
         process = subprocess.Popen(

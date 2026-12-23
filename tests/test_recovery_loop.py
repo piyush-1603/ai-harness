@@ -415,17 +415,11 @@ def test_http_429_during_recovery_stops_without_consuming_max_recoveries(tmp_pat
     assert report["recovery_attempts"] == 1
 
 
-def test_recovery_manager_escalates_on_rate_limit_evidence() -> None:
-    """Proves RecoveryManager escalates immediately on 429 / rate limit without recording attempts."""
+def test_recovery_manager_treats_429_in_test_output_as_ordinary_failure() -> None:
+    """Provider rate limits arrive as ModelAPIError; test output mentioning 429 must stay recoverable."""
     rm = RecoveryManager()
-    advice = rm.analyze_failure([], "Rate limit exceeded (HTTP 429)")
-    assert advice.decision == RecoveryDecision.ESCALATE
-    assert "rate limit" in advice.hint.lower()
-    assert len(rm.signature_history) == 0
-
-    advice2 = rm.analyze_failure(["test_api"], "HTTP 429: Too Many Requests")
-    assert advice2.decision == RecoveryDecision.ESCALATE
-    assert len(rm.signature_history) == 0
+    assert rm.analyze_failure(["test_api"], "HTTP 429: Too Many Requests").decision == RecoveryDecision.RETRY_EDIT
+    assert len(rm.signature_history) == 1
 
 
 def test_cli_exit_code_non_zero_on_rate_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

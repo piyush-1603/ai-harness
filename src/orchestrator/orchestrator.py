@@ -15,10 +15,11 @@ from enum import Enum, auto
 import json
 import logging
 import os
+import posixpath
 import time
 from typing import Any, Dict, List, Optional, Union
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.common.types import (
     AgentStatus,
@@ -33,7 +34,7 @@ from src.common.types import (
     VerificationResult,
     VerificationStatus,
 )
-from src.context.budget import ContextBudgeter
+from src.context.budget import DEFAULT_CHARS_PER_TOKEN, ContextBudgeter
 from src.context.builder import ContextBuilder
 from src.context.bundle import ContextBundle
 from src.context.config import ContextConfig
@@ -71,7 +72,9 @@ logger = logging.getLogger(__name__)
 
 class OrchestratorConfig(BaseModel):
     step_limit: int = 8
-    cost_limit: float = 3.0
+    cost_limit: float = Field(default_factory=lambda: float(os.environ.get("HARNESS_COST_LIMIT") or 3.0))
+    input_cost_per_m: float = Field(default_factory=lambda: float(os.environ.get("AI_INPUT_COST_PER_M") or 0.15))
+    output_cost_per_m: float = Field(default_factory=lambda: float(os.environ.get("AI_OUTPUT_COST_PER_M") or 0.60))
     max_recoveries: int = 5
     system_template: str = ""
     instance_template: str = ""
@@ -202,6 +205,8 @@ class Orchestrator:
         self.memory_manager.set_phase(Phase.PLAN)
 
         repo_index = RepositoryScanner().scan(task_spec.workspace_dir)
+        if hasattr(self.verifier, "begin"):
+            self.verifier.begin(task_spec.workspace_dir)
 
         step_count = 0
         max_steps = self.config.step_limit
@@ -215,6 +220,7 @@ class Orchestrator:
 
         last_tool_call: Optional[ToolCall] = None
         last_tool_result: Optional[ToolResult] = None
+        history: list[tuple[ToolCall, ToolResult]] = []
         last_verification_failure: Optional[dict[str, Any]] = None
         latest_verification_report: Optional[VerificationReport] = None
         latest_verification_error: Optional[str] = None
@@ -227,6 +233,24 @@ class Orchestrator:
         completion_tokens_accum = 0
 
         while step_count < max_steps:
+            if self.cost >= self.config.cost_limit:
+                self.memory_manager.set_status(TaskStatus.BLOCKED)
+                return self._make_report(
+                    status="blocked_cost_cap",
+                    step_count=step_count,
+                    task_spec=task_spec,
+                    last_error=f"Reached cost limit (${self.config.cost_limit:.2f})",
+                    verified=False,
+                    verification_report=latest_verification_report,
+                    verification_error=latest_verification_error,
+                    start_time=start_time,
+                    tool_call_counts=tool_call_counts,
+                    files_inspected=files_inspected,
+                    files_modified=files_modified,
+                    prompt_tokens=prompt_tokens_accum,
+                    completion_tokens=completion_tokens_accum,
+                    recovery_attempts=recovery_count,
+                )
             step_count += 1
             self.n_calls = step_count
             self.memory_manager.increment_iteration()
@@ -245,6 +269,12 @@ class Orchestrator:
                 last_tool_result=last_tool_result,
                 recovery_hint=last_verification_failure.get("recovery_hint") if last_verification_failure else None,
                 verification_failure=last_verification_failure,
+                earlier_results=self._render_history(
+                    history,
+                    last_tool_call,
+                    (budget_result.max_tokens - budget_result.estimated_tokens_after) * DEFAULT_CHARS_PER_TOKEN
+                    - len(last_tool_result.output if last_tool_result else ""),
+                ),
             )
 
             # 2. Query model and parse decision
@@ -336,6 +366,9 @@ class Orchestrator:
                     recovery_attempts=recovery_count,
                 )
             except ModelParseError as e:
+                p_tok, c_tok = self._record_usage()
+                prompt_tokens_accum += p_tok
+                completion_tokens_accum += c_tok
                 self.last_error = str(e)
                 self.memory_manager.record_observation(
                     Observation(
@@ -355,13 +388,9 @@ class Orchestrator:
                 continue
 
             # Record token usage and cost
-            if hasattr(self.model_adapter, "last_token_usage"):
-                p_tok = self.model_adapter.last_token_usage.get("prompt_tokens", 0)
-                c_tok = self.model_adapter.last_token_usage.get("completion_tokens", 0)
-                prompt_tokens_accum += p_tok
-                completion_tokens_accum += c_tok
-                self.memory_manager.record_model_call(input_tokens=p_tok, output_tokens=c_tok)
-                self.cost += (p_tok * 0.00000015) + (c_tok * 0.0000006)
+            p_tok, c_tok = self._record_usage()
+            prompt_tokens_accum += p_tok
+            completion_tokens_accum += c_tok
 
             # 3. Handle Decision: ModelCompletion vs ToolCall
             if isinstance(decision, ModelCompletion):
@@ -407,6 +436,24 @@ class Orchestrator:
                 if verification_report is not None:
                     v_res = verification_from_report(verification_report)
                     self.memory_manager.set_verification(v_res)
+                    if verification_report.status == VerificationStatus.UNTESTED:
+                        self.memory_manager.set_current_errors([])
+                        self.memory_manager.set_status(TaskStatus.DONE)
+                        return self._make_report(
+                            status="completed",
+                            step_count=step_count,
+                            task_spec=task_spec,
+                            completion_message=decision.message,
+                            verified=False,
+                            verification_report=verification_report,
+                            start_time=start_time,
+                            tool_call_counts=tool_call_counts,
+                            files_inspected=files_inspected,
+                            files_modified=files_modified,
+                            prompt_tokens=prompt_tokens_accum,
+                            completion_tokens=completion_tokens_accum,
+                            recovery_attempts=recovery_count,
+                        )
                     fail = failure_from_verification_report(verification_report)
                     if fail is not None:
                         self.memory_manager.add_failure(fail)
@@ -556,6 +603,7 @@ class Orchestrator:
                 tool_result = self.tool_engine.execute(decision)
                 last_tool_call = decision
                 last_tool_result = tool_result
+                history.append((decision, tool_result))
 
                 # Track inspected/modified paths
                 arg_path = decision.tool_args.get("path")
@@ -631,6 +679,39 @@ class Orchestrator:
             recovery_attempts=recovery_count,
         )
 
+    def _record_usage(self) -> tuple[int, int]:
+        """Adds the latest call's tokens to memory and cost, returning (prompt, completion)."""
+        usage = getattr(self.model_adapter, "last_token_usage", {})
+        p_tok, c_tok = usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
+        self.memory_manager.record_model_call(input_tokens=p_tok, output_tokens=c_tok)
+        self.cost += (p_tok * self.config.input_cost_per_m + c_tok * self.config.output_cost_per_m) / 1_000_000
+        return p_tok, c_tok
+
+    @staticmethod
+    def _render_history(
+        history: list[tuple[ToolCall, ToolResult]], last_tool_call: Optional[ToolCall], max_chars: int
+    ) -> str:
+        """Renders the newest distinct tool results that fit in max_chars, oldest first."""
+        chunks: list[str] = []
+        seen: set[str] = set()
+        edited: set[str] = set()
+        for call, result in reversed(history):
+            args = json.dumps(call.tool_args, sort_keys=True)
+            key = f"{call.tool_name.value}({args})"
+            path = posixpath.normpath(str(call.tool_args.get("path", ".")))
+            if call is not last_tool_call and key not in seen:
+                stale = call.tool_name == ToolName.READ_FILE and path in edited
+                note = " [OUTDATED: file edited since]" if stale else ""
+                status = "ok" if result.success else "failed"
+                chunk = f"### {key} -> {status}{note}\n{result.output or result.error or ''}\n"
+                if len(chunk) <= max_chars:
+                    chunks.append(chunk)
+                    max_chars -= len(chunk)
+            seen.add(key)
+            if result.success and call.tool_name in (ToolName.EDIT_FILE, ToolName.WRITE_FILE):
+                edited.add(path)
+        return "\n".join(reversed(chunks))
+
     def _build_turn_prompt(
         self,
         task_spec: TaskSpec,
@@ -640,6 +721,7 @@ class Orchestrator:
         last_tool_result: Optional[ToolResult] = None,
         recovery_hint: Optional[str] = None,
         verification_failure: Optional[dict[str, Any]] = None,
+        earlier_results: str = "",
     ) -> str:
         ctx_str = context_text if context_text is not None else (context_bundle.render_text() if context_bundle is not None else "")
         prompt_parts: list[str] = [
@@ -664,8 +746,18 @@ class Orchestrator:
             "For completion:",
             '{"action": "complete", "message": "<resolution description>"}',
             "",
+            "RULES:",
+            "- Do not modify or delete existing test files. Put new tests in new files.",
+            f"- Your work is verified with: {task_spec.test_command or '(no test command configured)'}",
+            "",
             ctx_str,
         ]
+
+        if earlier_results:
+            prompt_parts.extend(["", "## EARLIER TOOL RESULTS", earlier_results])
+
+        if last_tool_call is None and last_tool_result is not None:
+            prompt_parts.extend(["", "## INVALID RESPONSE", last_tool_result.output])
 
         if last_tool_call is not None and last_tool_result is not None:
             prompt_parts.extend([
@@ -788,10 +880,6 @@ class Orchestrator:
             )
         elif verification_report and verification_report.failure_classification:
             effective_failure_classification = verification_report.failure_classification.value
-        elif effective_last_error and (
-            "429" in effective_last_error or "rate limit" in effective_last_error.lower()
-        ):
-            effective_failure_classification = FailureClassification.RATE_LIMIT.value
 
         telemetry = TelemetryReport(
             total_model_calls=step_count,

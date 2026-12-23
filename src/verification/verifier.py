@@ -1,17 +1,22 @@
 """Independent verification engine for Track C.
 
 Validates candidate fixes against real evidence:
-1. Non-empty git diff / status (including untracked new files)
+1. Non-empty diff against a snapshot of the workspace taken when the run began
 2. AST syntax validity on all modified or newly created Python files
-3. Test suite execution and exit codes
+3. Existing tests left unmodified
+4. Test suite execution and exit codes
 """
 
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 import os
-from pathlib import Path
-import shlex
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import subprocess
+import tempfile
 from typing import List, Optional
 
 from src.common.types import (
@@ -25,22 +30,88 @@ from src.tools.search import NOISE_DIRS
 from src.tools.shell_ops import run_bash
 
 
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+EXCLUDES = [f":(exclude,glob)**/{d}/**" for d in sorted((NOISE_DIRS - {".git"}) | {".harness"})]
+TEST_DIRS = {"test", "tests", "__tests__", "spec"}
+TEST_NAME = re.compile(r"^test_.*|.*(_test|\.test|\.spec)\.\w+$|.*Tests?\.(java|kt|cs)$")
+TEST_CONFIGS = {"conftest.py", "pytest.ini"}
+
+
+@dataclass
+class Snapshot:
+    tree: str
+    nested_repos: frozenset[str] = frozenset()
+
+
+def _git(workspace: Path, *args: str, env: Optional[dict[str, str]] = None) -> str:
+    return subprocess.run(
+        ["git", *args],
+        cwd=workspace,
+        env=os.environ | (env or {}),
+        capture_output=True,
+        check=True,
+        timeout=120,
+    ).stdout.decode("utf-8", errors="replace")
+
+
+def take_snapshot(workspace: Path) -> Snapshot:
+    """Writes the working tree to a git tree object through a temporary index."""
+    untracked = _git(workspace, "ls-files", "-z", "--others", "--exclude-standard", "--", ".", *EXCLUDES).split("\0")
+    nested = frozenset(p.rstrip("/") for p in untracked if p.endswith("/"))
+    index = workspace / _git(workspace, "rev-parse", "--git-path", "index").rstrip("\n")
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        if index.exists():
+            shutil.copy2(index, env["GIT_INDEX_FILE"])
+        # Nested repositories without commits cannot be added, so they are tracked by name.
+        _git(workspace, "add", "-A", "--", ".", *EXCLUDES, *(f":(exclude,literal){n}" for n in nested), env=env)
+        return Snapshot(_git(workspace, "write-tree", env=env).strip(), nested)
+
+
+def head_snapshot(workspace: Path) -> Snapshot:
+    has_head = subprocess.run(["git", "rev-parse", "-q", "--verify", "HEAD"], cwd=workspace, capture_output=True)
+    return Snapshot(_git(workspace, "rev-parse", "HEAD^{tree}").strip() if has_head.returncode == 0 else EMPTY_TREE)
+
+
+def is_protected_test(status: str, path: str) -> bool:
+    """Existing tests may not change; test configuration may not change or appear."""
+    p = PurePosixPath(path)
+    if p.name in TEST_CONFIGS:
+        return True
+    return status != "A" and (bool(TEST_NAME.match(p.name)) or bool(TEST_DIRS & set(p.parts[:-1])))
+
+
 class VerificationEngine:
     """Independently verifies candidate code changes without trusting model assertions."""
 
-    def __init__(self, default_timeout: int = 60):
+    def __init__(self, default_timeout: int = 60, allow_test_edits: Optional[bool] = None):
         self.default_timeout = default_timeout
+        self.allow_test_edits = (
+            os.environ.get("HARNESS_ALLOW_TEST_EDITS", "").lower() in ("1", "true", "yes")
+            if allow_test_edits is None
+            else allow_test_edits
+        )
+        self._baseline: Optional[Snapshot] = None
+
+    def begin(self, workspace_dir: str) -> None:
+        """Records the starting state so only changes made during the run are credited."""
+        self._baseline = None
+        try:
+            self._baseline = take_snapshot(Path(workspace_dir).resolve())
+        except (subprocess.SubprocessError, OSError):
+            pass  # verify() reports an unusable repository
 
     def verify(
         self,
         workspace_dir: str,
         test_command: Optional[str] = None,
     ) -> VerificationReport:
-        """Runs the 3-point independent verification protocol.
+        """Runs the independent verification protocol.
 
-        1. Inspects git working tree for non-empty diff / new files.
+        1. Diffs the workspace against the begin() snapshot, or HEAD without one.
         2. Validates AST syntax on all touched/untracked Python files.
-        3. Executes test_command (if supplied) and checks for exit code 0.
+        3. Rejects changes to existing tests.
+        4. Executes test_command and checks for exit code 0; without one the result is UNTESTED.
         """
         try:
             ws_path = resolve_workspace_path(".", workspace_dir)
@@ -60,13 +131,15 @@ class VerificationEngine:
 
         ws_str = str(ws_path)
 
-        # ---------------------------------------------------------------------
-        # 1. Inspect Git Diff & Status
-        # ---------------------------------------------------------------------
-        # Use -uall so all untracked files inside new directories are listed individually
-        status_res = run_bash("git status --porcelain -uall", timeout=30, workspace_dir=ws_str)
-        if not status_res.success:
-            err_msg = status_res.error or status_res.output.strip() or "Git status command failed"
+        # 1. Diff against the starting snapshot
+        try:
+            current = take_snapshot(ws_path)
+            baseline = self._baseline or head_snapshot(ws_path)
+            trees = (baseline.tree, current.tree)
+            fields = _git(ws_path, "diff", "--name-status", "--no-renames", "--relative", "-z", *trees).split("\0")
+            full_diff = _git(ws_path, "diff", "--no-ext-diff", "--no-color", "--relative", *trees).strip()
+        except (subprocess.SubprocessError, OSError) as e:
+            detail = (getattr(e, "stderr", None) or b"").decode("utf-8", errors="replace").strip() or str(e)
             return VerificationReport(
                 status=VerificationStatus.FAILED,
                 is_verified=False,
@@ -77,51 +150,14 @@ class VerificationEngine:
                 git_diff="",
                 failure_classification=FailureClassification.UNKNOWN_ERROR,
                 syntax_valid=False,
-                summary=f"Verification failed: Git status command failed ({err_msg}).",
+                summary=f"Verification failed: Git status command failed ({detail}).",
             )
 
-        diff_res = run_bash("git diff HEAD", timeout=30, workspace_dir=ws_str)
-
-        # Fallback if repository HEAD does not exist yet
-        if not diff_res.success and "ambiguous argument 'HEAD'" in diff_res.output:
-            diff_res = run_bash("git diff", timeout=30, workspace_dir=ws_str)
-
-        raw_status = status_res.output.strip()
-        raw_diff = diff_res.output.strip()
-
-        # Identify all modified or untracked files
-        modified_files: List[str] = []
-        if raw_status:
-            for line in raw_status.splitlines():
-                line_clean = line.strip()
-                if not line_clean:
-                    continue
-                # Status prefix is first 2 chars plus space
-                file_part = line_clean[2:].strip()
-                # Strip git quote escaping for paths with spaces e.g. "path with space/file.py"
-                if file_part.startswith('"') and file_part.endswith('"'):
-                    file_part = file_part[1:-1]
-                # Handle renames e.g. "R  old -> new"
-                if "->" in file_part:
-                    file_part = file_part.split("->")[1].strip()
-                if file_part and file_part not in modified_files:
-                    modified_files.append(file_part)
-
-        # If git diff has files not captured in status, include them
-        diff_names_res = run_bash("git diff --name-only HEAD", timeout=30, workspace_dir=ws_str)
-        if diff_names_res.success and diff_names_res.output.strip():
-            for fname in diff_names_res.output.strip().splitlines():
-                fname = fname.strip()
-                if fname.startswith('"') and fname.endswith('"'):
-                    fname = fname[1:-1]
-                if fname and fname not in modified_files:
-                    modified_files.append(fname)
-
-        # Ensure deterministic and deduplicated files_modified
-        modified_files = sorted(list(dict.fromkeys(modified_files)))
+        changes = dict(zip(fields[1::2], fields[0::2]))
+        modified_files = sorted({*changes, *(current.nested_repos - baseline.nested_repos)})
 
         # Check for NO_CHANGES
-        if not raw_status and not raw_diff:
+        if not modified_files:
             return VerificationReport(
                 status=VerificationStatus.NO_CHANGES,
                 is_verified=False,
@@ -134,29 +170,6 @@ class VerificationEngine:
                 syntax_valid=True,
                 summary="Verification failed: No changes detected in workspace.",
             )
-
-        # Build comprehensive diff including untracked files
-        full_diff = raw_diff
-        untracked_diff_chunks: List[str] = []
-        if raw_status:
-            for line in raw_status.splitlines():
-                line_clean = line.strip()
-                if line_clean.startswith("??"):
-                    untracked_fname = line_clean[2:].strip()
-                    if untracked_fname.startswith('"') and untracked_fname.endswith('"'):
-                        untracked_fname = untracked_fname[1:-1]
-                    untracked_path = ws_path / untracked_fname
-                    if untracked_path.is_file():
-                        res = run_bash(f"git diff --no-index /dev/null {shlex.quote(untracked_fname)}", workspace_dir=ws_str)
-                        if res.output.strip():
-                            untracked_diff_chunks.append(res.output.strip())
-
-        if untracked_diff_chunks:
-            combined_untracked = "\n\n".join(untracked_diff_chunks)
-            if full_diff:
-                full_diff = f"{full_diff}\n\n{combined_untracked}"
-            else:
-                full_diff = combined_untracked
 
         # ---------------------------------------------------------------------
         # 2. Syntax Validation on Modified / Untracked Python Files
@@ -216,23 +229,43 @@ class VerificationEngine:
             )
 
         # ---------------------------------------------------------------------
-        # 3. Test Execution Verification
+        # 3. Existing tests must be left alone
+        # ---------------------------------------------------------------------
+        protected = sorted(p for p, status in changes.items() if is_protected_test(status, p))
+        if protected and not self.allow_test_edits:
+            return VerificationReport(
+                status=VerificationStatus.FAILED,
+                is_verified=False,
+                tests_passed=False,
+                test_command=test_command or "",
+                test_output="",
+                files_modified=modified_files,
+                git_diff=truncate_output(full_diff),
+                failure_classification=FailureClassification.TESTS_MODIFIED,
+                syntax_valid=True,
+                summary=(
+                    f"Verification failed: protected test files were changed: {', '.join(protected)}. "
+                    "Restore their original content, fix the source code instead, and put new tests in new files."
+                ),
+            )
+
+        # ---------------------------------------------------------------------
+        # 4. Test Execution Verification
         # ---------------------------------------------------------------------
         effective_cmd = test_command.strip() if (test_command and test_command.strip()) else ""
 
         if not effective_cmd:
-            # No test command specified -> verified on non-empty diff + valid syntax
             return VerificationReport(
-                status=VerificationStatus.PASSED,
-                is_verified=True,
-                tests_passed=True,
+                status=VerificationStatus.UNTESTED,
+                is_verified=False,
+                tests_passed=False,
                 test_command="",
                 test_output="No test command specified.",
                 files_modified=modified_files,
                 git_diff=truncate_output(full_diff),
                 failure_classification=None,
                 syntax_valid=True,
-                summary=f"Verification passed: {len(modified_files)} file(s) modified with valid syntax (no tests specified).",
+                summary=f"Not verified: {len(modified_files)} file(s) modified with valid syntax, but no test command was configured.",
             )
 
         test_result = run_bash(

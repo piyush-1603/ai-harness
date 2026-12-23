@@ -199,8 +199,8 @@ class TestRealOrchestrationLoop(unittest.TestCase):
             self.assertEqual(len(report["telemetry"].files_inspected), 0)
             self.assertEqual(len(report["telemetry"].files_modified), 0)
 
-    def test_e_malformed_model_response_executes_mock_tool(self):
-        """TEST E: malformed model response returns a mock tool call that injects error."""
+    def test_e_malformed_model_response_executes_no_tool(self):
+        """TEST E: malformed model response is reported to the model without executing a tool."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             mock_responses = [
                 "{this is not valid json",
@@ -209,14 +209,6 @@ class TestRealOrchestrationLoop(unittest.TestCase):
             adapter = ModelAdapter(mock_mode=True, mock_responses=mock_responses)
             mock_engine = MagicMock(spec=ToolEngine)
             mock_engine.workspace_dir = tmp_dir
-            
-            # Fix JSON serialization issue by returning a valid ToolResult
-            mock_engine.execute.return_value = ToolResult(
-                tool_name=ToolName.RUN_BASH, 
-                success=False, 
-                output="Invalid format", 
-                exit_code=1
-            )
             
             orch = Orchestrator(
                 model_adapter=adapter,
@@ -232,8 +224,7 @@ class TestRealOrchestrationLoop(unittest.TestCase):
             )
             report = orch.run(task)
 
-            # Crucial requirement: tool engine IS called with the mock tool call for malformed turn
-            self.assertEqual(mock_engine.execute.call_count, 1)
+            mock_engine.execute.assert_not_called()
             self.assertEqual(report["status"], "completed")
             self.assertTrue(report["verified"])
             self.assertEqual(report["n_calls"], 2)

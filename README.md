@@ -121,10 +121,14 @@ CLI runs use `task-1`. The monitor reads `.harness/` relative to the launch dire
 | `HARNESS_MAX_RECOVERIES` | `5` | Maximum verification recovery cycles in either execution mode. |
 | `HARNESS_TOOL_TIMEOUT` | `60` | CLI tool engine default timeout in seconds. Interactive TUI uses the tool engine default of 60 seconds; this does not configure the independent verifier's timeout. |
 | `HARNESS_CONTEXT_MAX_TOKENS` | `24000` | Estimated context budget in CLI and TUI. Invalid or nonpositive values fall back to the default. |
+| `HARNESS_COST_LIMIT` | `3.0` | Stops the run once its estimated cost in USD reaches this value. |
+| `AI_INPUT_COST_PER_M` / `AI_OUTPUT_COST_PER_M` | `0.15` / `0.60` | USD per million tokens, used for the estimate. Set these to your model's prices. |
+| `HARNESS_MAX_RETRIES` | `4` | Retries for rate limits, server errors and connection failures, with increasing delays. |
+| `HARNESS_ALLOW_TEST_EDITS` | Unset | Set to `1` for tasks that must change existing tests. |
 
 Unset `HARNESS_WORKSPACE_DIR` and `HARNESS_MAX_STEPS` if you want the corresponding CLI flags to control those values.
 
-The TUI context counter estimates tokens as roughly one token per four characters. It measures the selected context, not total API usage. Instructions and the latest tool result are added afterward, so the full request can exceed this context budget. For example, set `export HARNESS_CONTEXT_MAX_TOKENS=8000` before launching to lower the context cap; this only trims context when it exceeds the cap.
+The TUI context counter estimates tokens as roughly one token per four characters. It measures the selected context, not total API usage. Earlier tool results fill whatever budget remains. Instructions and the latest tool result are always included, so the full request can exceed this budget. For example, set `export HARNESS_CONTEXT_MAX_TOKENS=8000` before launching to lower the context cap; this only trims context when it exceeds the cap.
 
 ---
 
@@ -170,13 +174,15 @@ The CLI entrypoint (`python -m src.main`) uses the following exit codes. Exiting
 - **`0` (Success)**: Task completed and independently verified. Requires:
   1. Orchestrator status is `completed` or `resolved`.
   2. `VerificationEngine` independently verifies the workspace (`verified is True`).
-  3. Workspace changes detected, including new untracked files.
+  3. Workspace changes made during the run, including new untracked files. Edits that existed before the run are not counted.
   4. Valid Python syntax across modified files.
-  5. If a test command is configured, it exits with code `0`. Without one, verification only checks changes and Python syntax; it does not run tests.
+  5. Existing test files, `conftest.py` and `pytest.ini` are unchanged (see `HARNESS_ALLOW_TEST_EDITS`).
+  6. A test command is configured and exits with code `0`. Without one, the result is `UNTESTED` and the exit code is `1`.
 - **`1` (Failure / Non-Zero)**: Any unverified outcome, including:
   - Verification failure (failing tests, syntax errors, regressions).
   - Step limit exhausted without resolution (`blocked_step_cap`).
-  - Provider rate limiting (`RATE_LIMIT`) — terminates immediately without burning recovery retries.
+  - Provider rate limiting (`RATE_LIMIT`) that persists after request retries; it does not use up recovery attempts.
+  - Cost limit reached (`blocked_cost_cap`).
   - Authentication or connection errors (`ModelAPIError`).
   - Missing API key in production mode.
 
@@ -219,15 +225,15 @@ Cost: $0.00
 ```
 
 ### Evidence Fields
-- **Status**: Terminal state (`completed`, `failed`, `error`, `blocked_step_cap`).
+- **Status**: Terminal state (`completed`, `failed`, `error`, `blocked_step_cap`, `blocked_cost_cap`).
 - **Verified**: Hard-gate boolean from `VerificationEngine`.
-- **Verification Status**: `PASSED`, `FAILED`, `NO_CHANGES`, or `REGRESSION_DETECTED`.
-- **Failure Classification**: Categorized cause on failure (`SYNTAX_ERROR`, `ASSERTION_FAILED`, `IMPORT_MISSING`, `TIMEOUT`, `TEST_EXECUTION_ERROR`, `RATE_LIMIT`, `UNKNOWN_ERROR`).
+- **Verification Status**: `PASSED`, `FAILED`, `NO_CHANGES`, `UNTESTED`, or `REGRESSION_DETECTED`.
+- **Failure Classification**: Categorized cause on failure (`SYNTAX_ERROR`, `ASSERTION_FAILED`, `IMPORT_MISSING`, `TIMEOUT`, `TEST_EXECUTION_ERROR`, `TESTS_MODIFIED`, `RATE_LIMIT`, `UNKNOWN_ERROR`).
 - **Test Command & Output**: Exact verification command executed and its output.
 - **Files Modified & Git Diff**: Explicit file paths and unified diff of workspace modifications.
 - **Attempts**: Total model interaction turns.
 - **Recovery Attempts**: Number of autonomous recovery cycles triggered by verification failures.
-- **Telemetry**: Accumulated provider-reported input/output tokens for recorded model calls, tool call counts, recovery counts, and elapsed time. The displayed cost uses fixed rates in the code, not provider-specific billing. Calls that fail before usage is recorded may be absent from these totals.
+- **Telemetry**: Accumulated provider-reported input/output tokens for recorded model calls, tool call counts, recovery counts, and elapsed time. The displayed cost uses `AI_INPUT_COST_PER_M` and `AI_OUTPUT_COST_PER_M`, not provider billing. Calls that fail before usage is recorded may be absent from these totals.
 
 ---
 
@@ -244,4 +250,4 @@ Cost: $0.00
 
 - Credentials are read from the environment. Keep API keys out of prompts and committed files. `.env`, `.env.*` (except `.env.example`), and `.harness/` artifacts are ignored by Git.
 - The agent can edit files and execute local shell commands. Use a dedicated checkout with a clean starting state so its changes can be reviewed; this is not an isolated sandbox.
-- **Current limitation:** `src/main.py` disables default HTTPS certificate verification, and the TUI imports that module. This must be corrected before treating the harness as suitable for security-sensitive use.
+- Variables ending in `API_KEY`, `_TOKEN`, `_SECRET` or `_ACCESS_KEY` are removed from the environment of commands the agent runs. This is not isolation: commands still run as your user.
