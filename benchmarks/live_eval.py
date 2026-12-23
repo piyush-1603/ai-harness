@@ -162,8 +162,12 @@ def main() -> None:
         parser.error("AI_API_KEY is not set. For a local Ollama model, any value works.")
 
     results, folder = [], Path(tempfile.mkdtemp(prefix="ai-harness-eval-")).resolve()
+    sandbox = DockerSandbox.from_env(args.sandbox_image)
+    if sandbox:
+        create_workspace(next(iter(TASKS.values())), folder / "check")
+        sandbox.check(str(folder / "check"))
     for name in args.tasks.split(","):
-        results.append(evaluate(name, folder, ModelAdapter(), args.max_steps, DockerSandbox.from_env(args.sandbox_image)))
+        results.append(evaluate(name, folder, ModelAdapter(), args.max_steps, sandbox))
         print(results[-1], flush=True)
     table = to_markdown(results, ModelAdapter().model)
     print(f"\n{table}\n\nWorkspaces: {folder}")

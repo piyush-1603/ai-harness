@@ -69,8 +69,8 @@ cache them, and only the last message is rebuilt each turn.
 | 8 | Parse whole-reply JSON before looking for Markdown fences | `model_adapter.py` | Files containing fenced JSON can be written |
 | 9 | Keep the end of long test output, where failures are summarised | `orchestrator.py` | The last lines reach the model |
 
-Known limit after Part 2: a suite that already fails before the run can never verify. Supply a narrower
-`--test-command` for now; comparing against a baseline test run belongs with Part 4.
+The limit that a suite failing before the run could never verify is fixed: for pytest, failures are compared
+with a test run made before the agent starts.
 
 ## Part 3 implementation
 
@@ -84,3 +84,9 @@ Known limit after Part 2: a suite that already fails before the run can never ve
 | 6 | Close two workspace holes: search following symlinks out, and tools writing inside `.git` | Regression tests for both |
 | 7 | Optional Docker sandbox (`--sandbox-image`) for agent commands and verification: no network, no credentials, read-only `.git`, limited resources | Escape attempts fail in a real container |
 | 8 | Rewrite the `AGENTS.md` overview for this project; credit mini-SWE-agent in the README | Docs match the code |
+
+## Part 4 status
+
+`benchmarks/live_eval.py` runs five small tasks with a real model and grades them with hidden tests. It is a
+smoke test for the harness, not a benchmark to quote: the tasks are tiny and written for this project.
+Still to do, and needing an API budget: a SWE-bench subset, compared with mini-SWE-agent on the same model.
