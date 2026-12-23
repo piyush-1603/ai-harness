@@ -39,7 +39,9 @@ def _run_subprocess(
     Returns (exit_code, combined_output, error_message, duration_sec).
     """
     start_time = time.perf_counter()
-    full_env = {k: v for k, v in os.environ.items() if not CREDENTIAL_ENV.search(k)} | (env or {})
+    full_env = {k: v for k, v in os.environ.items() if not CREDENTIAL_ENV.search(k)}
+    # A same-size edit within the same second would otherwise run stale bytecode from an earlier test run.
+    full_env |= {"PYTHONDONTWRITEBYTECODE": "1"} | (env or {})
     container = f"ai-harness-{uuid.uuid4().hex[:12]}"
 
     try:

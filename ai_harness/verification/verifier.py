@@ -21,6 +21,7 @@ from typing import List, Optional
 
 from ai_harness.common.types import (
     FailureClassification,
+    ToolResult,
     VerificationReport,
     VerificationStatus,
     VerificationResult,
@@ -74,6 +75,22 @@ def head_snapshot(workspace: Path) -> Snapshot:
     return Snapshot(_git(workspace, "rev-parse", "HEAD^{tree}").strip() if has_head.returncode == 0 else EMPTY_TREE)
 
 
+def require_git_repository(workspace_dir: str) -> None:
+    """Fails before any model call when the work could never be verified."""
+    if not Path(workspace_dir).is_dir():
+        raise RuntimeError(f"Workspace folder does not exist: {workspace_dir}")
+    if subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=workspace_dir, capture_output=True).returncode != 0:
+        raise RuntimeError(f"Workspace is not a git repository: {workspace_dir}. Run 'git init' and commit your files first.")
+
+
+def failed_pytest_ids(output: str) -> Optional[set[str]]:
+    """Returns the failing test ids, or None unless the list is provably complete."""
+    ids = set(re.findall(r"^(?:FAILED|ERROR) (.+?)(?: - .*)?$", output, re.MULTILINE))
+    totals = re.findall(r"^(?:=+ )?((?:\d+ \w+, )*\d+ \w+) in [\d.]+s", output, re.MULTILINE)
+    count = sum(int(n) for n in re.findall(r"(\d+) (?:failed|errors?)\b", totals[-1])) if totals else 0
+    return ids if ids and len(ids) == count else None
+
+
 def is_protected_test(status: str, path: str) -> bool:
     """Existing tests may not change; test configuration may not change or appear."""
     p = PurePosixPath(path)
@@ -94,10 +111,19 @@ class VerificationEngine:
             else allow_test_edits
         )
         self._baseline: Optional[Snapshot] = None
+        self.baseline_tests: Optional[ToolResult] = None
 
-    def begin(self, workspace_dir: str) -> None:
-        """Records the starting state so only changes made during the run are credited."""
+    def begin(self, workspace_dir: str, test_command: Optional[str] = None) -> None:
+        """Records the starting state, so only changes made during the run are credited.
+
+        The tests run first: files they generate then belong to the starting state.
+        """
         self._baseline = None
+        self.baseline_tests = None
+        if test_command and os.environ.get("HARNESS_BASELINE_TESTS", "1") != "0":
+            self.baseline_tests = run_bash(
+                test_command, timeout=self.default_timeout, workspace_dir=workspace_dir, sandbox=self.sandbox
+            )
         try:
             self._baseline = take_snapshot(Path(workspace_dir).resolve())
         except (subprocess.SubprocessError, OSError):
@@ -306,6 +332,32 @@ class VerificationEngine:
                 summary=f"Verification passed: Tests exited with code 0 across {len(modified_files)} modified file(s).",
             )
 
+        status = VerificationStatus.FAILED
+        summary = f"Verification failed: Test command '{effective_cmd}' failed with exit code {test_result.exit_code}."
+        before = failed_pytest_ids(self.baseline_tests.output) if self.baseline_tests else None
+        after = failed_pytest_ids(test_result.output) if test_result.exit_code == 1 else None
+        if before and after:
+            new, remaining, fixed = sorted(after - before), sorted(after & before), before - after
+            if new:
+                status = VerificationStatus.REGRESSION_DETECTED
+                summary += f" These tests did not fail before your changes: {', '.join(new[:10])}."
+            elif fixed:
+                return VerificationReport(
+                    status=VerificationStatus.PASSED,
+                    is_verified=True,
+                    tests_passed=True,
+                    test_command=effective_cmd,
+                    test_output=test_output,
+                    files_modified=modified_files,
+                    git_diff=truncate_output(full_diff),
+                    summary=(
+                        f"Verification passed: fixed {len(fixed)} failing test(s) and broke none. "
+                        f"{len(remaining)} test(s) failed before the run and still fail: {', '.join(remaining[:10])}."
+                    ),
+                )
+            else:
+                summary += " The same tests failed before your changes, so nothing was fixed."
+
         # Test failure classification heuristics
         failure_class = FailureClassification.TEST_EXECUTION_ERROR
         if test_result.exit_code == 124:
@@ -316,7 +368,7 @@ class VerificationEngine:
             failure_class = FailureClassification.ASSERTION_FAILED
 
         return VerificationReport(
-            status=VerificationStatus.FAILED,
+            status=status,
             is_verified=False,
             tests_passed=False,
             test_command=effective_cmd,
@@ -325,7 +377,7 @@ class VerificationEngine:
             git_diff=truncate_output(full_diff),
             failure_classification=failure_class,
             syntax_valid=True,
-            summary=f"Verification failed: Test command '{effective_cmd}' failed with exit code {test_result.exit_code}.",
+            summary=summary,
         )
 
 def adapt_verification_report(report: VerificationReport) -> VerificationResult:

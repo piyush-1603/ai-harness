@@ -435,6 +435,7 @@ def test_cli_exit_code_non_zero_on_rate_limit(tmp_path: Path, monkeypatch: pytes
             raise ModelAPIError("Rate limit exceeded (HTTP 429)", status_code=429)
 
     monkeypatch.setattr("ai_harness.main.ModelAdapter", RateLimitedAdapter)
+    monkeypatch.setenv("AI_API_KEY", "test")
 
     with pytest.raises(SystemExit) as exc_info:
         main()

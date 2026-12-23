@@ -148,7 +148,7 @@ class Orchestrator:
         scanner = RepositoryScanner()
         repo_index = scanner.scan(task_spec.workspace_dir)
         if hasattr(self.verifier, "begin"):
-            self.verifier.begin(task_spec.workspace_dir)
+            self.verifier.begin(task_spec.workspace_dir, task_spec.test_command)
 
         step_count = 0
         max_steps = self.config.step_limit
@@ -189,22 +189,30 @@ class Orchestrator:
                 **details,
             )
 
+        def stop_early(status: str, reason: str, classification: Optional[FailureClassification] = None) -> dict:
+            """The work may already be correct, so check it before giving up."""
+            report = latest_verification_report
+            if isinstance(self.verifier, VerificationEngine) and task_spec.test_command:
+                report = self.verifier.verify(workspace_dir=task_spec.workspace_dir, test_command=task_spec.test_command)
+                self.memory_manager.set_verification(verification_from_report(report))
+            verified = bool(report and report.is_verified)
+            self.memory_manager.set_status(TaskStatus.DONE if verified else TaskStatus.BLOCKED)
+            return finish(
+                "completed" if verified else status,
+                completion_message=f"{reason}, but the changes pass verification." if verified else None,
+                last_error=reason,
+                verified=verified,
+                verification_report=report,
+                verification_error=latest_verification_error,
+                failure_classification=None if verified else classification,
+            )
+
         while step_count < max_steps:
-            over_budget = self.cost >= self.config.cost_limit
-            if over_budget or repeating_turns(signatures, LOOP_STOP_TURNS):
-                self.memory_manager.set_status(TaskStatus.BLOCKED)
-                return finish(
-                    status="blocked_cost_cap" if over_budget else "failed",
-                    failure_classification=None if over_budget else FailureClassification.LOOP_DETECTED,
-                    last_error=(
-                        f"Reached cost limit (${self.config.cost_limit:.2f})"
-                        if over_budget
-                        else f"Stopped after {LOOP_STOP_TURNS} turns repeating the same actions with the same results"
-                    ),
-                    verified=False,
-                    verification_report=latest_verification_report,
-                    verification_error=latest_verification_error,
-                )
+            if self.cost >= self.config.cost_limit:
+                return stop_early("blocked_cost_cap", f"Reached cost limit (${self.config.cost_limit:.2f})")
+            if repeating_turns(signatures, LOOP_STOP_TURNS):
+                reason = f"Stopped after {LOOP_STOP_TURNS} turns repeating the same actions with the same results"
+                return stop_early("failed", reason, FailureClassification.LOOP_DETECTED)
             step_count += 1
             self.n_calls = step_count
             self.memory_manager.increment_iteration()
@@ -550,15 +558,7 @@ class Orchestrator:
                         )
                     )
 
-        # Exceeded step limit without completion
-        self.memory_manager.set_status(TaskStatus.BLOCKED)
-        return finish(
-            status="blocked_step_cap",
-            last_error=self.last_error or "Exceeded HARNESS_MAX_STEPS limit",
-            verified=False,
-            verification_report=latest_verification_report,
-            verification_error=latest_verification_error,
-        )
+        return stop_early("blocked_step_cap", f"Reached the limit of {max_steps} steps")
 
     def _record_usage(self) -> tuple[int, int]:
         """Adds the latest call's tokens to memory and cost, returning (prompt, completion)."""
@@ -603,6 +603,16 @@ class Orchestrator:
                 edited.add(path)
         return [m for messages in reversed(kept) for m in messages], len(history) - len(kept)
 
+    def _baseline_note(self) -> str:
+        """What the tests said before any change, so the model does not spend a turn finding out."""
+        baseline = getattr(self.verifier, "baseline_tests", None)
+        if not isinstance(baseline, ToolResult):
+            return ""
+        if baseline.success:
+            return "- That command already passes before any change, so it does not show the problem. Reproduce it yourself."
+        output = truncate_output("\n".join(part for part in (baseline.error, baseline.output) if part), 2000)
+        return f"- Before any change, that command failed with:\n{output}"
+
     def _system_prompt(self, task_spec: TaskSpec) -> str:
         reply_format = (
             "Call exactly one tool per turn."
@@ -623,6 +633,7 @@ WORKFLOW:
 RULES:
 - Do not modify or delete existing test files. Put new tests in new files.
 - Your work is verified with: {task_spec.test_command or "(no test command configured)"}
+{self._baseline_note()}
 
 {reply_format}"""
 
