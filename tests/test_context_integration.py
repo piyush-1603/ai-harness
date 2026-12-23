@@ -1,12 +1,10 @@
 """Integration test for Phase B2 Deterministic Context Builder with realistic B1 memory."""
 
 from pathlib import Path
-import pytest
 
-from src.context.builder import ContextBuilder
-from src.context.config import ContextConfig
-from src.memory.manager import MemoryManager
-from src.memory.models import (
+from ai_harness.context.builder import ContextBuilder
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.memory.models import (
     Attempt,
     Discovery,
     Failure,

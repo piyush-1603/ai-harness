@@ -1,18 +1,13 @@
 """Unit and integration tests for Phase B3.2 symbol and import extraction."""
 
 from pathlib import Path
-import pytest
 
-from src.context.scanner import (
-    FileRole,
+from ai_harness.context.scanner import (
     RepositoryIndex,
     RepositoryScanner,
     ScannerConfig,
 )
-from src.context.symbols import (
-    FileSymbols,
-    SymbolRecord,
-    extract_file_symbols,
+from ai_harness.context.symbols import (
     extract_javascript_symbols,
     extract_python_symbols,
 )

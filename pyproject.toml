@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-harness"
+version = "0.2.0"
+description = "An autonomous coding agent that independently verifies its own work"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE.md"]
+dependencies = ["pydantic>=2", "textual"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+ai-harness = "ai_harness.main:main"
+ai-harness-tui = "ai_harness.tui.app:main"
+
+[tool.setuptools.packages.find]
+include = ["ai_harness*"]
+
+[tool.setuptools.package-data]
+ai_harness = ["tui/*.tcss"]
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E9", "F", "UP031", "B006", "B023"]

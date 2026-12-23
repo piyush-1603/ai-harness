@@ -1,10 +1,9 @@
 """Integration test for the Phase B1 State and Memory subsystem."""
 
 from pathlib import Path
-import pytest
 
-from src.memory.manager import MemoryManager
-from src.memory.models import (
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.memory.models import (
     Attempt,
     Failure,
     Observation,

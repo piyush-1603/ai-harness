@@ -1,15 +1,13 @@
-import pytest
-import os
 import json
 import copy
 
-from benchmarks.metrics import calculate_metrics, extract_files_from_context, BenchmarkMetrics
+from benchmarks.metrics import calculate_metrics
 from benchmarks.scenarios import create_scenarios
 from benchmarks.baseline import StaticContextBaseline
-from src.context.builder import ContextBuilder
-from src.context.config import ContextConfig
-from src.context.policy import RepositoryScope
-from benchmarks.benchmark_context import run_benchmark, hash_text
+from ai_harness.context.builder import ContextBuilder
+from ai_harness.context.config import ContextConfig
+from ai_harness.context.policy import RepositoryScope
+from benchmarks.benchmark_context import hash_text
 
 def test_scenario_generation_deterministic():
     s1 = create_scenarios()
@@ -132,7 +130,6 @@ def test_immutability():
 def test_report_generation(tmp_path):
     # patch out_dir in benchmark_context to use tmp_path
     import benchmarks.benchmark_context as bcontext
-    orig_run = bcontext.run_benchmark
     
     # Just test write_reports
     bcontext.Path = lambda x: tmp_path # mock path
@@ -150,7 +147,7 @@ def test_report_generation(tmp_path):
         bcontext.Path = pathlib.Path
 
 def test_repeated_failure_occurrence_count():
-    from src.memory.models import Failure, TaskState
+    from ai_harness.memory.models import Failure, TaskState
     
     # 1 occurence -> NOT expected
     f1 = Failure(error_signature="E", summary="S", action="A", occurrence_count=1, files=["f"])
@@ -166,7 +163,7 @@ def test_repeated_failure_occurrence_count():
     assert has_rep_2 is True
 
 def test_scenario_5_eviction_and_budget():
-    from src.context.budget import estimate_tokens, DEFAULT_CHARS_PER_TOKEN, ContextBudgeter
+    from ai_harness.context.budget import estimate_tokens, DEFAULT_CHARS_PER_TOKEN, ContextBudgeter
     scenarios = create_scenarios()
     s5 = next(s for s in scenarios if "Scenario 5" in s.name)
     

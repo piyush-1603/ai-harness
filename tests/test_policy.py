@@ -1,27 +1,22 @@
 """Unit and integration tests for Phase B4 Deterministic Adaptive Context Policy."""
 
 from pathlib import Path
-import pytest
 
-from src.context.config import ContextConfig
-from src.context.policy import (
+from ai_harness.context.config import ContextConfig
+from ai_harness.context.policy import (
     AdaptiveContextPolicy,
-    AdaptivePolicyConfig,
     ContextProfile,
     PressureLevel,
     RepositoryScope,
 )
-from src.context.scanner import RepositoryIndex, RepositoryScanner
-from src.context.symbols import FileSymbols, SymbolRecord
-from src.memory.manager import MemoryManager
-from src.memory.models import (
+from ai_harness.context.scanner import RepositoryIndex
+from ai_harness.context.symbols import FileSymbols, SymbolRecord
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.memory.models import (
     Attempt,
-    Discovery,
     Failure,
-    Observation,
     Phase,
     TaskState,
-    TaskStatus,
     VerificationSnapshot,
 )
 

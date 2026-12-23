@@ -1,12 +1,10 @@
-import hashlib
 import os
 import pytest
-import tempfile
 from pathlib import Path
 
-from src.memory.manager import MemoryManager, INLINE_OUTPUT_MAX_CHARS, OUTPUT_PREVIEW_CHARS
-from src.memory.models import Observation
-from src.memory.artifacts import ArtifactStore
+from ai_harness.memory.manager import MemoryManager, INLINE_OUTPUT_MAX_CHARS, OUTPUT_PREVIEW_CHARS
+from ai_harness.memory.models import Observation
+from ai_harness.memory.artifacts import ArtifactStore
 
 def test_small_output_stays_inline(tmp_path):
     manager = MemoryManager(base_dir=tmp_path)
@@ -124,8 +122,8 @@ def test_path_traversal_protection(tmp_path):
         store.get_text("task1", "../passwd")
 
 def test_context_does_not_accidentally_inline_artifact(tmp_path):
-    from src.context.builder import ContextBuilder
-    from src.context.config import ContextConfig
+    from ai_harness.context.builder import ContextBuilder
+    from ai_harness.context.config import ContextConfig
 
     manager = MemoryManager(base_dir=tmp_path)
     state = manager.initialize_task("task1", "test context")
@@ -306,7 +304,6 @@ def test_existing_survives_failed_duplicate(tmp_path, monkeypatch):
     target_path = tmp_path / "artifacts" / "task1" / ref
     original_mtime = target_path.stat().st_mtime_ns
 
-    import src.memory.artifacts
     original_is_file = Path.is_file
     def mock_is_file(self):
         if self.name == ref:
@@ -331,7 +328,6 @@ def test_existing_survives_failed_duplicate(tmp_path, monkeypatch):
     assert target_path.stat().st_mtime_ns == original_mtime
 
 def test_symlink_escape_rejected(tmp_path):
-    import platform
     store = ArtifactStore(base_dir=tmp_path)
     root = tmp_path / "artifacts"
     root.mkdir()
@@ -362,14 +358,14 @@ def test_corrupted_artifact_detection(tmp_path):
     with open(target_path, "wb") as f:
         f.write(b"corrupted")
 
-    from src.memory.artifacts import ArtifactIntegrityError
+    from ai_harness.memory.artifacts import ArtifactIntegrityError
     with pytest.raises(ArtifactIntegrityError):
         store.get_text("task1", ref)
 
 def test_inspection_api_compatibility(tmp_path):
     manager = MemoryManager(base_dir=tmp_path)
     manager.initialize_task("task1", "test inspect")
-    from src.memory.manager import INLINE_OUTPUT_MAX_CHARS
+    from ai_harness.memory.manager import INLINE_OUTPUT_MAX_CHARS
     large_text = "A" * (INLINE_OUTPUT_MAX_CHARS + 100)
     obs = manager.add_observation(Observation(type="t", source="s", summary="s", raw_output=large_text))
 

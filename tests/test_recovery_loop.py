@@ -14,18 +14,18 @@ import subprocess
 
 import pytest
 
-from src.common.types import (
+from ai_harness.common.types import (
     FailureClassification,
     TaskSpec,
     VerificationReport,
     VerificationStatus,
 )
-from src.memory.manager import MemoryManager
-from src.orchestrator.model_adapter import ModelAdapter, ModelAPIError, ModelCompletion
-from src.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
-from src.orchestrator.recovery import RecoveryDecision, RecoveryManager
-from src.tools.registry import ToolEngine
-from src.verification.verifier import VerificationEngine
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.orchestrator.model_adapter import ModelAdapter, ModelAPIError, ModelCompletion
+from ai_harness.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
+from ai_harness.orchestrator.recovery import RecoveryDecision, RecoveryManager
+from ai_harness.tools.registry import ToolEngine
+from ai_harness.verification.verifier import VerificationEngine
 
 
 def _init_git_repo(ws: Path) -> None:
@@ -260,8 +260,8 @@ def test_recovery_prompt_contains_failure_evidence(tmp_path: Path) -> None:
     prompts_received: list[str] = []
 
     class InspectingAdapter(ModelAdapter):
-        def decide(self, prompt: str):
-            prompts_received.append(prompt)
+        def decide(self, prompt: list[dict]):
+            prompts_received.append(prompt[-1]["content"])
             return super().decide(prompt)
 
     mock_responses = [
@@ -415,23 +415,17 @@ def test_http_429_during_recovery_stops_without_consuming_max_recoveries(tmp_pat
     assert report["recovery_attempts"] == 1
 
 
-def test_recovery_manager_escalates_on_rate_limit_evidence() -> None:
-    """Proves RecoveryManager escalates immediately on 429 / rate limit without recording attempts."""
+def test_recovery_manager_treats_429_in_test_output_as_ordinary_failure() -> None:
+    """Provider rate limits arrive as ModelAPIError; test output mentioning 429 must stay recoverable."""
     rm = RecoveryManager()
-    advice = rm.analyze_failure([], "Rate limit exceeded (HTTP 429)")
-    assert advice.decision == RecoveryDecision.ESCALATE
-    assert "rate limit" in advice.hint.lower()
-    assert len(rm.signature_history) == 0
-
-    advice2 = rm.analyze_failure(["test_api"], "HTTP 429: Too Many Requests")
-    assert advice2.decision == RecoveryDecision.ESCALATE
-    assert len(rm.signature_history) == 0
+    assert rm.analyze_failure(["test_api"], "HTTP 429: Too Many Requests").decision == RecoveryDecision.RETRY_EDIT
+    assert len(rm.signature_history) == 1
 
 
 def test_cli_exit_code_non_zero_on_rate_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Proves that a rate-limited orchestration run exits non-zero (code 1) through the CLI path."""
     import sys
-    from src.main import main
+    from ai_harness.main import main
 
     _init_git_repo(tmp_path)
     monkeypatch.setattr(sys, "argv", ["main.py", "--issue", "Fix issue", "--workspace", str(tmp_path)])
@@ -440,7 +434,7 @@ def test_cli_exit_code_non_zero_on_rate_limit(tmp_path: Path, monkeypatch: pytes
         def decide(self, prompt: str):
             raise ModelAPIError("Rate limit exceeded (HTTP 429)", status_code=429)
 
-    monkeypatch.setattr("src.main.ModelAdapter", RateLimitedAdapter)
+    monkeypatch.setattr("ai_harness.main.ModelAdapter", RateLimitedAdapter)
 
     with pytest.raises(SystemExit) as exc_info:
         main()

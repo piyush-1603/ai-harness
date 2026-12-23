@@ -1,17 +1,16 @@
 """Comprehensive unit and integration tests for Track C verification subsystem."""
 
-import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
-from src.common.types import (
+from ai_harness.common.types import (
     FailureClassification,
     VerificationReport,
     VerificationStatus,
 )
-from src.verification.verifier import VerificationEngine
+from ai_harness.verification.verifier import VerificationEngine
 
 
 class TestVerificationEngine(unittest.TestCase):
@@ -143,8 +142,8 @@ class TestVerificationEngine(unittest.TestCase):
             test_command=None,
         )
 
-        self.assertEqual(report.status, VerificationStatus.PASSED)
-        self.assertTrue(report.is_verified)
+        self.assertEqual(report.status, VerificationStatus.UNTESTED)
+        self.assertFalse(report.is_verified)
         self.assertTrue(report.syntax_valid)
         self.assertTrue(any("valid helper.py" in f for f in report.files_modified))
         # Ensure git diff contains the new untracked file content
@@ -186,8 +185,8 @@ class TestVerificationEngine(unittest.TestCase):
             test_command=None,
         )
 
-        self.assertEqual(report.status, VerificationStatus.PASSED)
-        self.assertTrue(report.is_verified)
+        self.assertEqual(report.status, VerificationStatus.UNTESTED)
+        self.assertFalse(report.is_verified)
         self.assertTrue(report.syntax_valid)
         self.assertIn("untracked_test's.py", report.files_modified)
         self.assertIn("def helper():", report.git_diff)
@@ -231,8 +230,8 @@ class TestVerificationEngine(unittest.TestCase):
 
         report = self.verifier.verify(workspace_dir=str(self.ws))
 
-        self.assertEqual(report.status, VerificationStatus.PASSED)
-        self.assertTrue(report.is_verified)
+        self.assertEqual(report.status, VerificationStatus.UNTESTED)
+        self.assertFalse(report.is_verified)
         self.assertTrue(report.syntax_valid)
 
         # Introduce two broken files to verify deterministic traversal ordering
@@ -253,7 +252,7 @@ class TestVerificationEngine(unittest.TestCase):
 
         report = self.verifier.verify(workspace_dir=str(self.ws))
 
-        self.assertEqual(report.status, VerificationStatus.PASSED)
+        self.assertEqual(report.status, VerificationStatus.UNTESTED)
         self.assertEqual(len(report.files_modified), len(set(report.files_modified)))
         self.assertEqual(report.files_modified, sorted(report.files_modified))
         for f in ["a_file.py", "calculator.py", "m_file.py", "z_file.py"]:
@@ -311,8 +310,8 @@ class TestVerificationEngine(unittest.TestCase):
 
 
     def test_adapt_verification_report(self):
-        from src.verification.verifier import adapt_verification_report
-        from src.common.types import VerificationResult, VerificationReport, VerificationStatus, FailureClassification
+        from ai_harness.verification.verifier import adapt_verification_report
+        from ai_harness.common.types import VerificationReport, VerificationStatus, FailureClassification
         
         # Test passing report
         pass_report = VerificationReport(

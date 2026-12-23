@@ -1,7 +1,7 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import datetime
 
-from src.memory.models import (
+from ai_harness.memory.models import (
     TaskState,
     TaskStatus,
     Phase,
@@ -11,8 +11,8 @@ from src.memory.models import (
     Observation,
     VerificationSnapshot,
 )
-from src.context.scanner import RepositoryIndex
-from src.context.symbols import FileSymbols, SymbolRecord
+from ai_harness.context.scanner import RepositoryIndex
+from ai_harness.context.symbols import FileSymbols, SymbolRecord
 
 @dataclass
 class Scenario:
@@ -225,7 +225,7 @@ def create_scenarios_extended(tmp_path=None) -> list[Scenario]:
 
     # If tmp_path is provided, we can pass it through a MemoryManager to get the Mode C behavior!
     if tmp_path:
-        from src.memory.manager import MemoryManager
+        from ai_harness.memory.manager import MemoryManager
         manager = MemoryManager(base_dir=tmp_path)
         manager._state = s7_state # wait, better to initialize task and add observation
         manager.initialize_task("s7", "Analyze huge log")

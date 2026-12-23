@@ -1,12 +1,9 @@
-import pytest
 import copy
 
-from src.context.diagnostics import ContextDiagnosticsEngine, get_priority_label
-from src.context.policy import AdaptiveContextPolicy, RepositoryScope
-from src.context.budget import ContextBudgeter
-from src.context.builder import ContextBuilder
-from src.memory.manager import MemoryManager
-from src.memory.models import Observation, Failure, VerificationSnapshot
+from ai_harness.context.diagnostics import ContextDiagnosticsEngine
+from ai_harness.context.builder import ContextBuilder
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.memory.models import Observation, Failure, VerificationSnapshot
 
 def setup_base_manager(tmp_path):
     manager = MemoryManager(base_dir=tmp_path)
@@ -103,7 +100,7 @@ def test_successful_verification_is_low(tmp_path):
 def test_budget_reductions_appear(tmp_path):
     manager = setup_base_manager(tmp_path)
     manager.set_phase("RECOVER")
-    from src.memory.models import Discovery
+    from ai_harness.memory.models import Discovery
     # Add large telemetry by recording many attempts/discoveries to increase budget size
     for i in range(15):
         manager.add_discovery(Discovery(statement=f"disc_{i}", evidence="A" * 3000, confidence=1.0))
@@ -118,7 +115,7 @@ def test_budget_reductions_appear(tmp_path):
 def test_final_config_exists_and_corresponds(tmp_path):
     manager = setup_base_manager(tmp_path)
     manager.set_phase("RECOVER")
-    from src.memory.models import Discovery
+    from ai_harness.memory.models import Discovery
     # Add multiple discoveries so we trigger reductions
     for i in range(15):
         manager.add_discovery(Discovery(statement=f"disc_{i}", evidence="A" * 3000, confidence=1.0))
@@ -189,7 +186,7 @@ def test_build_output_unchanged(tmp_path):
 
 def test_artifact_backed_observation_diagnostics(tmp_path):
     manager = setup_base_manager(tmp_path)
-    from src.memory.manager import INLINE_OUTPUT_MAX_CHARS
+    from ai_harness.memory.manager import INLINE_OUTPUT_MAX_CHARS
     large_text = "B" * (INLINE_OUTPUT_MAX_CHARS + 100)
     obs = manager.add_observation(Observation(type="t", source="s", summary="large", raw_output=large_text))
 
@@ -208,7 +205,7 @@ def test_artifact_backed_observation_diagnostics(tmp_path):
 
 def test_observation_window_artifact_mapping(tmp_path):
     manager = setup_base_manager(tmp_path)
-    from src.memory.manager import INLINE_OUTPUT_MAX_CHARS
+    from ai_harness.memory.manager import INLINE_OUTPUT_MAX_CHARS
     manager.set_phase("RECOVER")
 
     # Create 10 large observations so they get artifact refs
@@ -242,7 +239,7 @@ def test_observation_window_artifact_mapping(tmp_path):
 
 def test_diagnostics_do_not_read_artifacts(tmp_path, monkeypatch):
     manager = setup_base_manager(tmp_path)
-    from src.memory.manager import INLINE_OUTPUT_MAX_CHARS
+    from ai_harness.memory.manager import INLINE_OUTPUT_MAX_CHARS
     large_text = "A" * (INLINE_OUTPUT_MAX_CHARS + 100)
     obs = manager.add_observation(Observation(type="t", source="s", summary="huge", raw_output=large_text))
 
@@ -252,8 +249,8 @@ def test_diagnostics_do_not_read_artifacts(tmp_path, monkeypatch):
         get_text_called = True
         return large_text
 
-    import src.memory.artifacts
-    monkeypatch.setattr(src.memory.artifacts.ArtifactStore, "get_text", mock_get_text)
+    import ai_harness.memory.artifacts
+    monkeypatch.setattr(ai_harness.memory.artifacts.ArtifactStore, "get_text", mock_get_text)
 
     engine = ContextDiagnosticsEngine()
     report = engine.explain(manager)

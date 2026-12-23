@@ -1,4 +1,3 @@
-import os
 import json
 import hashlib
 import datetime
@@ -6,12 +5,11 @@ import tempfile
 import copy
 from pathlib import Path
 
-from src.context.builder import ContextBuilder
-from src.context.config import ContextConfig
-from src.context.policy import RepositoryScope
-from src.context.budget import estimate_tokens, DEFAULT_CHARS_PER_TOKEN, ContextBudgeter
+from ai_harness.context.config import ContextConfig
+from ai_harness.context.policy import RepositoryScope
+from ai_harness.context.budget import estimate_tokens, DEFAULT_CHARS_PER_TOKEN, ContextBudgeter
 from benchmarks.baseline import StaticContextBaseline
-from benchmarks.scenarios import create_scenarios, create_scenarios_extended
+from benchmarks.scenarios import create_scenarios_extended
 from benchmarks.metrics import calculate_metrics, BenchmarkMetrics, AggregateMetrics
 
 def hash_text(text: str) -> str:
@@ -162,7 +160,7 @@ def run_benchmark():
             
             # Additional validation for Scenario 7 (Large Output)
             if "Scenario 7" in scenario_name:
-                orig_chars = len("VERBOSE_LOG_LINE\\n" * 2000)
+                len("VERBOSE_LOG_LINE\\n" * 2000)
                 # Ensure artifact text does not contain full log
                 full_log_part = "VERBOSE_LOG_LINE\\n" * 50
                 if full_log_part in art_final_text_1:

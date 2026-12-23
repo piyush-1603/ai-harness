@@ -1,12 +1,11 @@
 import pytest
 import asyncio
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
-from src.tui.app import HarnessTUI
-from src.tui.data import TUIDataProvider
-from src.tui.widgets.lifecycle import LifecycleWidget
-from textual.widgets import Static, RichLog
-from _pytest.fixtures import FixtureRequest
+from ai_harness.tui.app import HarnessTUI
+from ai_harness.tui.data import TUIDataProvider
+from ai_harness.tui.widgets.lifecycle import LifecycleWidget
+from textual.widgets import RichLog
 
 def _run(coro):
     return asyncio.run(coro)
@@ -62,7 +61,7 @@ def mock_provider():
 def test_idle_polling_skips_refresh(mock_provider):
     async def run():
         app = HarnessTUI(provider=mock_provider, live=True)
-        async with app.run_test() as pilot:
+        async with app.run_test():
             # Override refresh_data with mock
             app.screen.refresh_data = AsyncMock()
 
@@ -76,7 +75,7 @@ def test_idle_polling_skips_refresh(mock_provider):
 def test_changed_polling_calls_refresh(mock_provider):
     async def run():
         app = HarnessTUI(provider=mock_provider, live=True)
-        async with app.run_test() as pilot:
+        async with app.run_test():
             app.screen.refresh_data = AsyncMock()
 
             # Poll with changes
@@ -89,7 +88,7 @@ def test_changed_polling_calls_refresh(mock_provider):
 def test_transient_failure_preserves_ui_but_updates_footer(mock_provider):
     async def run():
         app = HarnessTUI(provider=mock_provider, live=True)
-        async with app.run_test() as pilot:
+        async with app.run_test():
             app.screen.refresh_data = AsyncMock()
 
             mock_provider.refresh.return_value = False
@@ -104,7 +103,7 @@ def test_transient_failure_preserves_ui_but_updates_footer(mock_provider):
 def test_overview_inplace_update(mock_provider):
     async def run():
         app = HarnessTUI(provider=mock_provider, live=False)
-        async with app.run_test() as pilot:
+        async with app.run_test():
             lc = app.screen.query_one(LifecycleWidget)
             assert lc.active_phase == "PLAN"
 

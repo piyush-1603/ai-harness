@@ -3,9 +3,9 @@ import asyncio
 from unittest.mock import MagicMock, AsyncMock
 
 from textual.widgets import Static, Tree
-from src.tui.app import HarnessTUI
-from src.tui.data import TUIDataProvider
-from src.tui.models import RepositoryFileData
+from ai_harness.tui.app import HarnessTUI
+from ai_harness.tui.data import TUIDataProvider
+from ai_harness.tui.models import RepositoryFileData
 
 def _run(coro):
     return asyncio.run(coro)
@@ -44,21 +44,22 @@ def mock_provider():
     
     return provider
 
-    def test_repository_screen_highlight_updates_detail_pane(mock_provider):
-        async def run():
-            app = HarnessTUI(provider=mock_provider, live=False)
-            async with app.run_test() as pilot:
-                await pilot.press("4")
-                await pilot.pause(0.1)
-            
+
+def test_repository_screen_highlight_updates_detail_pane(mock_provider):
+    async def run():
+        app = HarnessTUI(provider=mock_provider, live=False)
+        async with app.run_test() as pilot:
+            await pilot.press("4")
+            await pilot.pause(0.1)
+
             # Initially, first file (src/a.py) should be selected
             assert "src/a.py" in str(app.screen.query_one("#detail-path", Static).render())
             assert "yes" in str(app.screen.query_one("#detail-touched", Static).render())
             assert "no" in str(app.screen.query_one("#detail-relevant", Static).render())
-            
+
             # Now highlight another node in the tree
             tree = app.screen.query_one(Tree)
-            
+
             # Find leaf node for src/b.py
             b_node = None
             for child in tree.root.children:
@@ -67,29 +68,29 @@ def mock_provider():
                         if "b.py" in str(leaf.label.plain):
                             b_node = leaf
                             break
-            
+
             assert b_node is not None
-            
+
             # Highlight it
             tree.action_cursor_down() # moves to src/
             tree.action_cursor_down() # moves to a.py
             tree.action_cursor_down() # moves to b.py
-            
+
             await pilot.pause(0.1)
-            
+
             # It should have updated the detail pane immediately without recompose
             assert "src/b.py" in str(app.screen.query_one("#detail-path", Static).render())
             assert "no" in str(app.screen.query_one("#detail-touched", Static).render())
             assert "yes" in str(app.screen.query_one("#detail-relevant", Static).render())
-            
+
             # Check state was not mutated (still 3 files, unchanged)
             assert len(mock_provider.get_repository_data().files) == 3
-            
+
             # No full screen recompose check
             # We mock recompose on the screen and make sure it wasn't called
             app.screen.recompose = AsyncMock()
             tree.action_cursor_down() # move to another node
             await pilot.pause(0.1)
             app.screen.recompose.assert_not_called()
-            
+
     _run(run())

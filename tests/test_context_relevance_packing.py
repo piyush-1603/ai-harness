@@ -1,15 +1,13 @@
-import os
 import copy
-from typing import Optional
 
-from src.context.relevance import ContextCandidate, RelevanceScorer, TIER_CRITICAL, TIER_VERY_HIGH, TIER_HIGH, TIER_MEDIUM, TIER_LOW, TIER_VERY_LOW
-from src.context.packing import ContextPacker
-from src.context.builder import ContextBuilder
-from src.context.config import ContextConfig
-from src.context.budget import ContextBudgeter, ContextBudgetConfig
-from src.memory.models import TaskState, Phase, TaskStatus, Discovery, Observation, Attempt, Failure, VerificationSnapshot, TokenUsage
-from src.context.scanner import RepositoryIndex, FileRole
-from src.context.symbols import FileSymbols, SymbolRecord
+from ai_harness.context.relevance import ContextCandidate, RelevanceScorer, TIER_CRITICAL, TIER_VERY_HIGH, TIER_LOW, TIER_VERY_LOW
+from ai_harness.context.packing import ContextPacker
+from ai_harness.context.builder import ContextBuilder
+from ai_harness.context.config import ContextConfig
+from ai_harness.context.budget import ContextBudgeter, ContextBudgetConfig
+from ai_harness.memory.models import TaskState, Phase, TaskStatus, Discovery, Attempt, Failure, VerificationSnapshot
+from ai_harness.context.scanner import RepositoryIndex
+from ai_harness.context.symbols import FileSymbols
 
 def test_priority_tiers():
     state = TaskState(task_id="t1", task="test")

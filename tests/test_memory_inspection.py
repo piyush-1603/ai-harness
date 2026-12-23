@@ -1,9 +1,7 @@
 import pytest
-import os
 import copy
-from src.memory.manager import MemoryManager, INLINE_OUTPUT_MAX_CHARS
-from src.memory.models import Observation, Failure
-from src.memory.inspection import ObservationInspection, FailureInspection, ArtifactInspection
+from ai_harness.memory.manager import MemoryManager, INLINE_OUTPUT_MAX_CHARS
+from ai_harness.memory.models import Observation, Failure
 
 def test_inspect_inline_observation_by_index(tmp_path):
     manager = MemoryManager(base_dir=tmp_path)

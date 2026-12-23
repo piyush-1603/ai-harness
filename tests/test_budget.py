@@ -20,34 +20,25 @@ Verifies:
 - End-to-end integration test: RECOVER + HIGH pressure under a tight budget
 """
 
-import math
-import os
-from pathlib import Path
 import pytest
 
-from src.context.budget import (
-    ContextBudgetConfig,
-    ContextBudgetResult,
+from ai_harness.context.budget import (
     ContextBudgeter,
-    DEFAULT_CHARS_PER_TOKEN,
-    DEFAULT_MAX_CONTEXT_TOKENS,
     TRUNCATION_MARKER,
     estimate_tokens,
     get_default_max_context_tokens,
 )
-from src.context.builder import ContextBuilder
-from src.context.bundle import ContextBundle
-from src.context.config import ContextConfig
-from src.context.policy import (
+from ai_harness.context.builder import ContextBuilder
+from ai_harness.context.config import ContextConfig
+from ai_harness.context.policy import (
     AdaptiveContextPolicy,
-    ContextProfile,
     PressureLevel,
     RepositoryScope,
 )
-from src.context.scanner import RepositoryIndex
-from src.context.symbols import FileSymbols, SymbolRecord
-from src.memory.manager import MemoryManager
-from src.memory.models import (
+from ai_harness.context.scanner import RepositoryIndex
+from ai_harness.context.symbols import FileSymbols, SymbolRecord
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.memory.models import (
     Attempt,
     Discovery,
     Failure,

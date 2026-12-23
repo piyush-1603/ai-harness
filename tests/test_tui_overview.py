@@ -1,14 +1,13 @@
 import pytest
 import sys
 from unittest.mock import patch
-from io import StringIO
 from copy import deepcopy
 
-from src.memory.manager import MemoryManager
-from src.context.diagnostics import ContextDiagnosticsEngine
-from src.tui.app import HarnessTUI, main
-from src.tui.data import TUIDataProvider
-from src.memory.models import Failure, Observation, Attempt, Discovery
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.context.diagnostics import ContextDiagnosticsEngine
+from ai_harness.tui.app import HarnessTUI, main
+from ai_harness.tui.data import TUIDataProvider
+from ai_harness.memory.models import Failure
 from textual.widgets import Static
 
 @pytest.fixture
@@ -25,7 +24,7 @@ def test_real_task_loads_into_overview(provider):
     import asyncio
     async def run():
         app = HarnessTUI(provider=provider)
-        async with app.run_test() as pilot:
+        async with app.run_test():
             screen = app.screen
             texts = []
             for w in screen.query(Static):
@@ -45,8 +44,8 @@ def test_phase_maps_correctly_to_lifecycle(provider, memory):
     async def run():
         memory.get_state().phase = "EXECUTE"
         app = HarnessTUI(provider=provider)
-        async with app.run_test() as pilot:
-            from src.tui.widgets.lifecycle import LifecycleWidget
+        async with app.run_test():
+            from ai_harness.tui.widgets.lifecycle import LifecycleWidget
             lc = app.screen.query_one(LifecycleWidget)
             assert lc.active_phase == "EXECUTE"
     asyncio.run(run())
@@ -58,7 +57,7 @@ def test_active_failure_renders_correctly(provider, memory):
         memory.record_failure(Failure("MyError", "Summary", "Action"))
 
         app = HarnessTUI(provider=provider)
-        async with app.run_test() as pilot:
+        async with app.run_test():
             texts = []
             for w in app.screen.query(Static):
                 r = w.render()
@@ -75,7 +74,7 @@ def test_empty_failure_renders_safely(provider, memory):
     import asyncio
     async def run():
         app = HarnessTUI(provider=provider)
-        async with app.run_test() as pilot:
+        async with app.run_test():
             texts = []
             for w in app.screen.query(Static):
                 r = w.render()
@@ -116,7 +115,7 @@ def test_app_bootstrap_does_not_mutate_state(tmp_path):
         prov = TUIDataProvider(mgr, engine)
 
         app = HarnessTUI(provider=prov)
-        async with app.run_test() as pilot:
+        async with app.run_test():
             pass
 
         assert mgr.get_state() == state_before

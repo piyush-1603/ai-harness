@@ -16,8 +16,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 import urllib.error
 
-from src.common.types import ToolCall, ToolName
-from src.orchestrator.model_adapter import (
+from ai_harness.common.types import ToolCall, ToolName
+from ai_harness.orchestrator.model_adapter import (
     ModelAdapter,
     ModelAPIError,
     ModelCompletion,
@@ -516,7 +516,7 @@ class TestModelAdapterHTTP(unittest.TestCase):
             fp=BytesIO(b"Rate limit exceeded"),
         )
         with patch("urllib.request.urlopen", side_effect=http_err):
-            adapter = ModelAdapter(api_key="sk-key", base_url="https://api.test.com/v1")
+            adapter = ModelAdapter(max_retries=0, api_key="sk-key", base_url="https://api.test.com/v1")
             with self.assertRaises(ModelAPIError) as cm:
                 adapter.call_model("prompt")
             self.assertIn("Rate limit exceeded (HTTP 429)", str(cm.exception))
@@ -532,7 +532,7 @@ class TestModelAdapterHTTP(unittest.TestCase):
             fp=BytesIO(b"Server error"),
         )
         with patch("urllib.request.urlopen", side_effect=http_err):
-            adapter = ModelAdapter(api_key="sk-key", base_url="https://api.test.com/v1")
+            adapter = ModelAdapter(max_retries=0, api_key="sk-key", base_url="https://api.test.com/v1")
             with self.assertRaises(ModelAPIError) as cm:
                 adapter.call_model("prompt")
             self.assertIn("Model server error (HTTP 500)", str(cm.exception))
@@ -540,7 +540,7 @@ class TestModelAdapterHTTP(unittest.TestCase):
     def test_connection_failure(self):
         url_err = urllib.error.URLError("Temporary failure in name resolution")
         with patch("urllib.request.urlopen", side_effect=url_err):
-            adapter = ModelAdapter(api_key="sk-key", base_url="https://api.test.com/v1")
+            adapter = ModelAdapter(max_retries=0, api_key="sk-key", base_url="https://api.test.com/v1")
             with self.assertRaises(ModelAPIError) as cm:
                 adapter.call_model("prompt")
             self.assertIn("Connection failure", str(cm.exception))
@@ -571,7 +571,7 @@ class TestModelAdapterHTTP(unittest.TestCase):
         # M-2: timeout reaches urlopen(), socket.timeout converted to ModelAPIError, API key not leaked
         secret_key = "super-secret-sk-abcdef123456789"
         with patch("urllib.request.urlopen", side_effect=socket.timeout("The read operation timed out")) as mock_urlopen:
-            adapter = ModelAdapter(api_key=secret_key, base_url="https://api.test.com/v1", timeout=37.5)
+            adapter = ModelAdapter(max_retries=0, api_key=secret_key, base_url="https://api.test.com/v1", timeout=37.5)
             with self.assertRaises(ModelAPIError) as cm:
                 adapter.call_model("test prompt")
 

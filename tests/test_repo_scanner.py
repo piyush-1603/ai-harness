@@ -3,17 +3,10 @@
 from pathlib import Path
 import pytest
 
-from src.context.scanner import (
+from ai_harness.context.scanner import (
     FileRole,
-    RepositoryIndex,
     RepositoryScanner,
     ScannerConfig,
-    classify_file_role,
-    is_binary_file,
-    is_config_file,
-    is_documentation_file,
-    is_important_file,
-    is_test_file,
 )
 
 

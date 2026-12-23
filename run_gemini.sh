@@ -1,9 +1,6 @@
-source .env
-export AI_API_KEY=$GEMINI_API_KEY
+#!/bin/sh
+# Usage: GEMINI_API_KEY=... ./run_gemini.sh <workspace> "<issue>"
+export AI_API_KEY="${GEMINI_API_KEY:?Set GEMINI_API_KEY first}"
 export AI_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai/"
-export AI_MODEL="gemini-2.5-flash"
-export HARNESS_MOCK_MODE=false
-export PYTHONPATH=. 
-export PYTHONHTTPSVERIFY=0
-
-python3 src/main.py --issue "fix script.py to print hello world inside the hello function" --workspace scratch/mock_run_repo --repo testowner/testname
+export AI_MODEL="${AI_MODEL:-gemini-2.5-flash}"
+exec "$(dirname "$0")/.venv/bin/ai-harness" --workspace "$1" --issue "$2"

@@ -22,22 +22,20 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from src.common.types import (
+from ai_harness.common.types import (
     FailureClassification,
     TaskSpec,
-    ToolName,
-    ToolResult,
     VerificationReport,
     VerificationStatus,
 )
-from src.context.budget import ContextBudgetResult
-from src.context.policy import ContextProfile
-from src.memory.manager import MemoryManager
-from src.memory.models import Phase, TaskStatus
-from src.orchestrator.model_adapter import ModelAdapter, ModelAPIError
-from src.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
-from src.tools.registry import ToolEngine
-from src.verification.verifier import VerificationEngine
+from ai_harness.context.budget import ContextBudgetResult
+from ai_harness.context.policy import ContextProfile
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.memory.models import Phase, TaskStatus
+from ai_harness.orchestrator.model_adapter import ModelAdapter, ModelAPIError
+from ai_harness.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
+from ai_harness.tools.registry import ToolEngine
+from ai_harness.verification.verifier import VerificationEngine
 
 
 def make_success_report():
@@ -199,8 +197,8 @@ class TestRealOrchestrationLoop(unittest.TestCase):
             self.assertEqual(len(report["telemetry"].files_inspected), 0)
             self.assertEqual(len(report["telemetry"].files_modified), 0)
 
-    def test_e_malformed_model_response_executes_mock_tool(self):
-        """TEST E: malformed model response returns a mock tool call that injects error."""
+    def test_e_malformed_model_response_executes_no_tool(self):
+        """TEST E: malformed model response is reported to the model without executing a tool."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             mock_responses = [
                 "{this is not valid json",
@@ -209,14 +207,6 @@ class TestRealOrchestrationLoop(unittest.TestCase):
             adapter = ModelAdapter(mock_mode=True, mock_responses=mock_responses)
             mock_engine = MagicMock(spec=ToolEngine)
             mock_engine.workspace_dir = tmp_dir
-            
-            # Fix JSON serialization issue by returning a valid ToolResult
-            mock_engine.execute.return_value = ToolResult(
-                tool_name=ToolName.RUN_BASH, 
-                success=False, 
-                output="Invalid format", 
-                exit_code=1
-            )
             
             orch = Orchestrator(
                 model_adapter=adapter,
@@ -232,8 +222,7 @@ class TestRealOrchestrationLoop(unittest.TestCase):
             )
             report = orch.run(task)
 
-            # Crucial requirement: tool engine IS called with the mock tool call for malformed turn
-            self.assertEqual(mock_engine.execute.call_count, 1)
+            mock_engine.execute.assert_not_called()
             self.assertEqual(report["status"], "completed")
             self.assertTrue(report["verified"])
             self.assertEqual(report["n_calls"], 2)
@@ -365,18 +354,12 @@ class TestRealOrchestrationLoop(unittest.TestCase):
             engine = ToolEngine(workspace_dir=tmp_dir)
             orch = Orchestrator(model_adapter=adapter, tool_engine=engine)
 
-            # Before running, orch.context must be None
-            self.assertIsNone(orch.context)
-
             task = TaskSpec(
                 issue_id="test-no-stub-ctx",
                 issue_description="Verify no StubContext",
                 workspace_dir=tmp_dir,
             )
             report = orch.run(task)
-
-            # After running, orch.context must STILL be None (StubContext never instantiated)
-            self.assertIsNone(orch.context)
 
             # Report scratchpad must be populated from MemoryManager authoritative state
             sp = report["scratchpad"]
@@ -387,7 +370,7 @@ class TestRealOrchestrationLoop(unittest.TestCase):
             self.assertTrue(len(sp.attempt_history) > 0)
             self.assertIn("read_file", sp.attempt_history[0])
 
-    @patch("src.orchestrator.orchestrator.RepositoryScanner")
+    @patch("ai_harness.orchestrator.orchestrator.RepositoryScanner")
     def test_i2_scenarios(self, mock_scanner_cls):
         """TEST I2: Comprehensive pipeline verification for Person B integration."""
         mock_scanner = MagicMock()
@@ -466,7 +449,7 @@ class TestRealOrchestrationLoop(unittest.TestCase):
             # Scenario D
             self.assertTrue(mock_budgeter.fit.called)
             for p in prompts_seen:
-                self.assertIn("MOCK_FINAL_BUDGET_CONTEXT_TEXT", p)
+                self.assertIn("MOCK_FINAL_BUDGET_CONTEXT_TEXT", p[-1]["content"])
 
             # Scenario F, H
             self.assertEqual(report["status"], "completed")
@@ -1034,20 +1017,6 @@ class TestSlice4VerificationIntegration(unittest.TestCase):
                 )
                 self.assertEqual(report["status"], "failed")
                 self.assertFalse(report["verified"])
-
-    def test_orchestrator_construction_no_undefined_stub_context(self):
-        """Regression: orchestrator construction with context=None runs legacy cleanly without NameError."""
-        from src.orchestrator.test_orchestrator import StubToolEngine, StubVerifier, StubModel
-        orch = Orchestrator(
-            context=None,
-            tools=StubToolEngine(),
-            verifier=StubVerifier(0),
-            model=StubModel(),
-            config=OrchestratorConfig(step_limit=10),
-        )
-        report = orch.run("test legacy context fallback")
-        self.assertEqual(report["status"], "resolved")
-        self.assertIsNotNone(report["scratchpad"])
 
 
 if __name__ == "__main__":
