@@ -333,7 +333,8 @@ class ToolEngine:
 
         search_block, err = _validate_str(args, "search_block", ToolName.EDIT_FILE.value, required=True, allow_empty=False)
         if err:
-            return self._arg_error(ToolName.EDIT_FILE, err)
+            hint = "To add code, put an existing nearby line in search_block and repeat it in replace_block with the new code."
+            return self._arg_error(ToolName.EDIT_FILE, f"{err} {hint}")
 
         replace_block, err = _validate_str(args, "replace_block", ToolName.EDIT_FILE.value, required=True, allow_empty=True)
         if err:

@@ -6,8 +6,10 @@ and bounded output.
 
 from __future__ import annotations
 
+import ast
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import time
 from typing import Optional, Union
@@ -162,6 +164,21 @@ def read_file(
     )
 
 
+def _syntax_error(source: str) -> Optional[str]:
+    try:
+        ast.parse(source)
+    except (SyntaxError, ValueError) as e:
+        return f"line {getattr(e, 'lineno', '?')}: {getattr(e, 'msg', e)}"
+    return None
+
+
+def _numbered_region(text: str, first: int, last: int, context: int = 2, max_lines: int = 40) -> str:
+    lines = text.splitlines()
+    start = max(first - context, 1)
+    end = min(last + context, len(lines), start + max_lines - 1)
+    return "\n".join(f"{n}: {lines[n - 1]}" for n in range(start, end + 1))
+
+
 def edit_file(
     path: str,
     search_block: str,
@@ -221,7 +238,8 @@ def edit_file(
         )
 
     try:
-        content = target_path.read_text(encoding="utf-8", errors="replace")
+        # Decode bytes directly: text mode would rewrite Windows line endings and undecodable characters.
+        content = target_path.read_bytes().decode("utf-8")
     except Exception as e:
         return ToolResult(
             tool_name=ToolName.EDIT_FILE,
@@ -231,6 +249,8 @@ def edit_file(
             duration_sec=time.perf_counter() - start_time,
         )
 
+    if "\r\n" in content and "\r\n" not in search_block:
+        search_block, replace_block = (block.replace("\n", "\r\n") for block in (search_block, replace_block))
     match_count = content.count(search_block)
     if match_count == 0:
         return ToolResult(
@@ -254,6 +274,20 @@ def edit_file(
         )
 
     new_content = content.replace(search_block, replace_block, 1)
+    first_line = content[: content.index(search_block)].count("\n") + 1
+    region = _numbered_region(new_content, first_line, first_line + replace_block.count("\n"))
+    if target_path.suffix == ".py" and _syntax_error(content) is None and (problem := _syntax_error(new_content)):
+        return ToolResult(
+            tool_name=ToolName.EDIT_FILE,
+            success=False,
+            output="",
+            exit_code=1,
+            error=(
+                f"EDIT_FAILED: '{path}' was not changed, because the edit would break its syntax ({problem}). "
+                f"Copy whole lines, including their leading spaces, into both blocks. The result would have been:\n{region}"
+            ),
+            duration_sec=time.perf_counter() - start_time,
+        )
 
     temp_file: Optional[Path] = None
     try:
@@ -261,6 +295,7 @@ def edit_file(
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
+            newline="",
             dir=target_path.parent,
             prefix=f".{target_path.name}.tmp_",
             delete=False,
@@ -270,6 +305,7 @@ def edit_file(
             tf.flush()
             os.fsync(tf.fileno())
 
+        shutil.copymode(target_path, temp_file)
         os.replace(temp_file, target_path)
     except Exception as e:
         if temp_file is not None and temp_file.exists():
@@ -288,7 +324,7 @@ def edit_file(
     return ToolResult(
         tool_name=ToolName.EDIT_FILE,
         success=True,
-        output=f"Successfully edited '{path}' (1 replacement applied).",
+        output=f"Successfully edited '{path}' (1 replacement applied). It now reads:\n{region}",
         duration_sec=time.perf_counter() - start_time,
     )
 

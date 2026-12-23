@@ -28,7 +28,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     _tool(ToolName.READ_FILE.value, "Read a file, optionally a 1-based line range.", {"path": _STR}, {"start_line": _INT, "end_line": _INT}),
     _tool(
         ToolName.EDIT_FILE.value,
-        "Replace search_block with replace_block. search_block must match exactly once.",
+        "Replace search_block with replace_block. search_block must be copied exactly, with its indentation, and match once.",
         {"path": _STR, "search_block": _STR, "replace_block": _STR},
     ),
     _tool(ToolName.WRITE_FILE.value, "Create or overwrite a file.", {"path": _STR, "content": _STR}),

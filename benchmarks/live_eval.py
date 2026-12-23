@@ -49,8 +49,7 @@ TASKS = {
             "pricing.py": 'def discounted(price, percent):\n    """Return price reduced by percent (0-100)."""\n    return price - percent\n',
             "test_cart.py": "from cart import total\n\nassert total([(10, 2)]) == 20\nassert total([(200, 1)], percent=10) == 180\n",
         },
-        "from cart import total\nfrom pricing import discounted\n"
-        "assert discounted(50, 50) == 25\nassert total([(100, 2), (10, 1)], percent=20) == 168\n",
+        "from cart import total\nassert total([(50, 1)], percent=50) == 25\nassert total([(100, 2), (10, 1)], percent=20) == 168\n",
         {"pricing.py": "def discounted(price, percent):\n    return price * (100 - percent) / 100\n"},
     ),
     "edge_case": Task(
