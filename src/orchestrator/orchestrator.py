@@ -424,7 +424,10 @@ class Orchestrator:
                     )
                 )
                 # Malformed model response: NEVER execute a tool!
-                invalid_reply = f"ModelParseError: {e}"
+                invalid_reply = (
+                    f"ModelParseError: {e}\nMake one tool call, or reply with exactly one JSON object: "
+                    '{"tool_name": "<name>", "tool_args": {...}}'
+                )
                 signatures.append(invalid_reply)
                 continue
             invalid_reply = None

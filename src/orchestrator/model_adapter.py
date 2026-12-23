@@ -443,6 +443,10 @@ class ModelAdapter:
         ):
             return cls.parse_decision(data["content"])
 
+        # Many open models write calls as {"name": ..., "arguments": ...}
+        if isinstance(data.get("name"), str) and "arguments" in data and "tool_name" not in data:
+            return cls.parse_decision(json.dumps({"tool_calls": [data]}))
+
         # Check for completion signals
         has_completion_action = (
             data.get("action") in ("complete", "finish", "done")
@@ -514,6 +518,14 @@ class ModelAdapter:
                 if stripped.startswith("{") and stripped.endswith("}"):
                     return stripped
         
+        # Run only the first of several objects, as with parallel native calls. Small models often drop the last brace.
+        start = text.find("{")
+        for candidate in (text[start:], text[start:].rstrip() + "}") if start >= 0 else ():
+            try:
+                return json.dumps(json.JSONDecoder().raw_decode(candidate)[0])
+            except json.JSONDecodeError:
+                continue
+
         # Fallback to regex finding the outermost {}
         match = re.search(r'\{.*\}', text, re.DOTALL)
         if match:

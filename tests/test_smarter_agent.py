@@ -11,7 +11,7 @@ import pytest
 from src.common.types import TaskSpec, ToolName
 from src.context.scanner import RepositoryScanner
 from src.memory.manager import MemoryManager
-from src.orchestrator.model_adapter import ModelAdapter, ModelAPIError
+from src.orchestrator.model_adapter import ModelAdapter, ModelAPIError, ModelParseError
 from src.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
 from src.tools.registry import ToolEngine
 from src.tools.schema import TOOL_SCHEMAS
@@ -219,3 +219,23 @@ def test_detects_pytest_in_the_projects_own_environment(tmp_path: Path):
     python.write_text("#!/bin/sh\nexit 0\n")
     python.chmod(0o755)
     assert detect_test_command(str(tmp_path)) == f"{python.resolve()} -m pytest -q"
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ('{"name": "grep_search", "arguments": {"query": "def add("}}', {"query": "def add("}),
+        ('{"name": "grep_search", "arguments": {"query": "a"}}\n\n{"name": "git_status", "arguments": {}}', {"query": "a"}),
+        ('Searching.\n{"name": "grep_search", "arguments": {"query": "}"}', {"query": "}"}),
+        ('```json\n{"tool_name": "grep_search", "tool_args": {"query": "a"}}\n```', {"query": "a"}),
+    ],
+)
+def test_reply_styles_of_open_models_are_understood(reply: str, expected: dict):
+    decision = ModelAdapter(mock_mode=True, mock_responses=[reply]).decide("p")
+    assert (decision.tool_name, decision.tool_args) == (ToolName.GREP_SEARCH, expected)
+
+
+def test_truncated_file_content_is_never_written():
+    reply = '{"name": "write_file", "arguments": {"path": "a.py", "content": "def half('
+    with pytest.raises(ModelParseError):
+        ModelAdapter(mock_mode=True, mock_responses=[reply]).decide("p")
