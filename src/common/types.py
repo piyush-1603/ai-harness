@@ -27,6 +27,7 @@ class ToolName(str, Enum):
     GIT_STATUS = "git_status"
     GREP_SEARCH = "grep_search"
     LIST_DIRECTORY = "list_directory"
+    SET_PLAN = "set_plan"
 
 
 class FailureClassification(str, Enum):

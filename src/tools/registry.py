@@ -165,10 +165,9 @@ class ToolEngine:
         timeout: Optional[int] = None,
     ) -> ToolResult:
         """Executes a test command in the workspace."""
-        effective_timeout = timeout if (timeout is not None and timeout > 0) else self.default_timeout
         return run_tests(
             test_command=test_command,
-            timeout=effective_timeout,
+            timeout=timeout,
             workspace_dir=self.workspace_dir,
         )
 

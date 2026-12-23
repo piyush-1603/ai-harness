@@ -26,6 +26,7 @@ from src.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
 from src.context.builder import ContextBuilder
 from src.context.config import ContextConfig
 from src.tools.registry import ToolEngine
+from src.verification.detect import detect_test_command
 from src.verification.verifier import VerificationEngine
 from src.orchestrator.model_adapter import ModelAdapter
 from src.common.types import TaskSpec
@@ -159,7 +160,7 @@ class HarnessTUI(App):
                 issue_id=task_id,
                 issue_description=prompt,
                 workspace_dir=self.workspace,
-                test_command=os.environ.get("HARNESS_TEST_COMMAND"),
+                test_command=os.environ.get("HARNESS_TEST_COMMAND") or detect_test_command(self.workspace),
             )
             memory = MemoryManager(base_dir=".harness")
             memory.initialize_task(task_id, prompt)

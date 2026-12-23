@@ -27,7 +27,7 @@ from src.common.types import (
 )
 from src.tools.file_ops import resolve_workspace_path, truncate_output
 from src.tools.search import NOISE_DIRS
-from src.tools.shell_ops import run_bash
+from src.tools.shell_ops import default_test_timeout, run_bash
 
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -84,8 +84,8 @@ def is_protected_test(status: str, path: str) -> bool:
 class VerificationEngine:
     """Independently verifies candidate code changes without trusting model assertions."""
 
-    def __init__(self, default_timeout: int = 60, allow_test_edits: Optional[bool] = None):
-        self.default_timeout = default_timeout
+    def __init__(self, default_timeout: Optional[int] = None, allow_test_edits: Optional[bool] = None):
+        self.default_timeout = default_timeout or default_test_timeout()
         self.allow_test_edits = (
             os.environ.get("HARNESS_ALLOW_TEST_EDITS", "").lower() in ("1", "true", "yes")
             if allow_test_edits is None

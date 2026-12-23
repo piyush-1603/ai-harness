@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from enum import Enum
 import fnmatch
@@ -853,6 +854,7 @@ class RepositoryScanner:
 
     def __init__(self, config: Optional[ScannerConfig] = None) -> None:
         self.config = config or ScannerConfig()
+        self._symbol_cache: dict[tuple[str, int, int, int], Optional[FileSymbols]] = {}
 
     def scan(
         self,
@@ -938,7 +940,8 @@ class RepositoryScanner:
                 try:
                     if not full_file_path.is_file():
                         continue
-                    file_size = full_file_path.stat().st_size
+                    file_stat = full_file_path.stat()
+                    file_size = file_stat.st_size
                 except (OSError, PermissionError):
                     continue
 
@@ -999,12 +1002,15 @@ class RepositoryScanner:
                     remaining_budget = cfg.max_total_symbols - total_symbols_extracted
                     file_symbol_limit = min(cfg.max_symbols_per_file, remaining_budget)
                     try:
-                        fs = extract_file_symbols(
-                            file_path=full_file_path,
-                            rel_path=rel_file,
-                            language=file_lang,
-                            max_symbols=file_symbol_limit,
-                        )
+                        key = (str(full_file_path), file_stat.st_mtime_ns, file_size, file_symbol_limit)
+                        if key not in self._symbol_cache:
+                            self._symbol_cache[key] = extract_file_symbols(
+                                file_path=full_file_path,
+                                rel_path=rel_file,
+                                language=file_lang,
+                                max_symbols=file_symbol_limit,
+                            )
+                        fs = copy.copy(self._symbol_cache[key])
                         if fs is not None and (fs.symbols or fs.imports):
                             file_symbols[rel_file] = fs
                             total_symbols_extracted += len(fs.symbols)

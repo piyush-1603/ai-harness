@@ -116,10 +116,12 @@ CLI runs use `task-1`. The monitor reads `.harness/` relative to the launch dire
 | `AI_MODEL` | `gpt-4o-mini` | Adapter default. Set a model ID supported by the configured provider and key. |
 | `AI_BASE_URL` | `https://api.openai.com/v1` | Base URL for compatible chat completions; `/chat/completions` is appended. |
 | `HARNESS_WORKSPACE_DIR` | `.` | CLI workspace; when nonempty it overrides CLI `--workspace`. TUI uses `--workspace` directly. |
-| `HARNESS_TEST_COMMAND` | Unset | Verification command for CLI and interactive TUI. CLI `--test-command` takes precedence when nonempty. |
+| `HARNESS_TEST_COMMAND` | Detected | Verification command for CLI and interactive TUI. CLI `--test-command` takes precedence when nonempty. If neither is set, the harness looks for a pytest, npm, cargo, go or make test setup whose runner is installed. |
+| `HARNESS_TEST_TIMEOUT` | `300` | Timeout in seconds for the test command, in both the `run_tests` tool and the verifier. |
+| `HARNESS_NATIVE_TOOLS` | `1` | Set to `0` for models or providers without native tool calling; the model then replies in plain JSON. |
 | `HARNESS_MAX_STEPS` | `30` | CLI step limit; when nonempty it overrides `--max-attempts`. Interactive TUI currently uses a fixed 30-step limit. |
 | `HARNESS_MAX_RECOVERIES` | `5` | Maximum verification recovery cycles in either execution mode. |
-| `HARNESS_TOOL_TIMEOUT` | `60` | CLI tool engine default timeout in seconds. Interactive TUI uses the tool engine default of 60 seconds; this does not configure the independent verifier's timeout. |
+| `HARNESS_TOOL_TIMEOUT` | `60` | CLI tool engine default timeout in seconds. Interactive TUI uses the tool engine default of 60 seconds. Test runs use `HARNESS_TEST_TIMEOUT`. |
 | `HARNESS_CONTEXT_MAX_TOKENS` | `24000` | Estimated context budget in CLI and TUI. Invalid or nonpositive values fall back to the default. |
 | `HARNESS_COST_LIMIT` | `3.0` | Stops the run once its estimated cost in USD reaches this value. |
 | `AI_INPUT_COST_PER_M` / `AI_OUTPUT_COST_PER_M` | `0.15` / `0.60` | USD per million tokens, used for the estimate. Set these to your model's prices. |
@@ -167,6 +169,16 @@ For focused interactive TUI checks:
 
 ---
 
+## How a Turn Works
+
+1. The harness sends the rules, past tool calls with their results, and one message with the current state: task, plan, relevant files and failures. Older turns are dropped first when the context budget is full.
+2. The model calls one tool. It can record a plan with `set_plan`, which stays visible in every later turn.
+3. After edits and shell commands, the repository index is refreshed, so new functions and files show up in the next turn.
+4. If four turns in a row only repeat the same actions with the same results, the model is warned. After eight, the run stops with `LOOP_DETECTED`.
+5. When the model calls `complete`, the verifier checks the work independently. A failure goes back to the model as evidence.
+
+---
+
 ## Exit-Code Semantics
 
 The CLI entrypoint (`python -m src.main`) uses the following exit codes. Exiting the TUI is not a task-success signal:
@@ -177,7 +189,7 @@ The CLI entrypoint (`python -m src.main`) uses the following exit codes. Exiting
   3. Workspace changes made during the run, including new untracked files. Edits that existed before the run are not counted.
   4. Valid Python syntax across modified files.
   5. Existing test files, `conftest.py` and `pytest.ini` are unchanged (see `HARNESS_ALLOW_TEST_EDITS`).
-  6. A test command is configured and exits with code `0`. Without one, the result is `UNTESTED` and the exit code is `1`.
+  6. A test command is configured or detected, and exits with code `0`. Without one, the result is `UNTESTED` and the exit code is `1`.
 - **`1` (Failure / Non-Zero)**: Any unverified outcome, including:
   - Verification failure (failing tests, syntax errors, regressions).
   - Step limit exhausted without resolution (`blocked_step_cap`).
@@ -228,7 +240,7 @@ Cost: $0.00
 - **Status**: Terminal state (`completed`, `failed`, `error`, `blocked_step_cap`, `blocked_cost_cap`).
 - **Verified**: Hard-gate boolean from `VerificationEngine`.
 - **Verification Status**: `PASSED`, `FAILED`, `NO_CHANGES`, `UNTESTED`, or `REGRESSION_DETECTED`.
-- **Failure Classification**: Categorized cause on failure (`SYNTAX_ERROR`, `ASSERTION_FAILED`, `IMPORT_MISSING`, `TIMEOUT`, `TEST_EXECUTION_ERROR`, `TESTS_MODIFIED`, `RATE_LIMIT`, `UNKNOWN_ERROR`).
+- **Failure Classification**: Categorized cause on failure (`SYNTAX_ERROR`, `ASSERTION_FAILED`, `IMPORT_MISSING`, `TIMEOUT`, `TEST_EXECUTION_ERROR`, `TESTS_MODIFIED`, `LOOP_DETECTED`, `RATE_LIMIT`, `UNKNOWN_ERROR`).
 - **Test Command & Output**: Exact verification command executed and its output.
 - **Files Modified & Git Diff**: Explicit file paths and unified diff of workspace modifications.
 - **Attempts**: Total model interaction turns.

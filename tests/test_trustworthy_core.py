@@ -39,8 +39,8 @@ class RecordingAdapter(ModelAdapter):
         self.prompts: list[str] = []
         self.last_token_usage = {"prompt_tokens": usage, "completion_tokens": 0}
 
-    def call_model(self, prompt: str) -> str:
-        self.prompts.append(prompt)
+    def call_model(self, prompt: list[dict]) -> str:
+        self.prompts.append("\n".join(m["content"] for m in prompt))
         return super().call_model(prompt)
 
 
@@ -154,7 +154,7 @@ def test_history_respects_the_context_budget(ws: Path, monkeypatch: pytest.Monke
         (ws / f"big{i}.txt").write_text(f"BIG{i} " + "z" * 2000)
     _, prompts = run(ws, [*(tool("read_file", path=f"big{i}.txt") for i in range(6)), DONE])
     assert "BIG5" in prompts[6] and "BIG4" in prompts[6] and "BIG0" not in prompts[6]
-    assert max(map(len, prompts)) < 1500 * 4 + 2500
+    assert max(map(len, prompts)) < 1500 * 4 + 4000
 
 
 def test_malformed_reply_is_explained_and_paid_for(ws: Path):

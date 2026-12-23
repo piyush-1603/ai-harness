@@ -22,6 +22,10 @@ DEFAULT_TIMEOUT_SEC = 60
 CREDENTIAL_ENV = re.compile(r"(API_KEY|_TOKEN|_SECRET|_ACCESS_KEY)$", re.IGNORECASE)
 
 
+def default_test_timeout() -> int:
+    return int(os.environ.get("HARNESS_TEST_TIMEOUT") or 300)
+
+
 def _run_subprocess(
     command: str,
     cwd: str,
@@ -150,12 +154,12 @@ def run_bash(
 
 def run_tests(
     test_command: Optional[str] = None,
-    timeout: int = DEFAULT_TIMEOUT_SEC,
+    timeout: Optional[int] = None,
     workspace_dir: Optional[str] = None,
 ) -> ToolResult:
     """Executes a test command using the safe subprocess mechanism."""
     cmd = test_command.strip() if (test_command and test_command.strip()) else "pytest"
-    result = run_bash(command=cmd, timeout=timeout, workspace_dir=workspace_dir)
+    result = run_bash(command=cmd, timeout=timeout or default_test_timeout(), workspace_dir=workspace_dir)
     return ToolResult(
         tool_name=ToolName.RUN_TESTS,
         success=result.success,

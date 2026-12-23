@@ -26,8 +26,8 @@ Goal: meet the hackathon problem statement (PS) with evidence, not claims.
 
 ## Parts
 
-1. **Trustworthy core**: verification, memory, recovery, cost and key safety.
-2. **Smarter agent**: message history, native tool calls, planning, loop detection, index refresh, test-command detection.
+1. **Trustworthy core** (done): verification, memory, recovery, cost and key safety.
+2. **Smarter agent** (done): message history, native tool calls, planning, loop detection, index refresh, test-command detection.
 3. **Engineering quality**: Docker sandbox, CI, `pyproject.toml`, legacy removal, real or removed GitHub auth, upstream credit.
 4. **Evaluation**: SWE-bench subset against mini-SWE-agent on the same model. Needs an API budget.
 5. **Presentation**: results table, architecture diagram, demo recording, README rewrite.
@@ -50,3 +50,24 @@ Part 4 depends on 1-3; running it earlier spends money measuring known bugs.
 
 Known limits after Part 1: source code that special-cases a test is not detected (Part 4 uses hidden
 tests), and stripping credentials from the environment is not isolation (Part 3 adds a sandbox).
+
+## Part 2 implementation
+
+Each request becomes: system rules, then past tool calls and results as real conversation turns, then one
+message with the current state (plan, files, failures). The unchanging parts come first so providers can
+cache them, and only the last message is rebuilt each turn.
+
+| # | Change | Where | Done when |
+|---|---|---|---|
+| 1 | Send tool schemas and use native tool calls; JSON text replies still work, and `HARNESS_NATIVE_TOOLS=0` disables schemas | `tools/schema.py`, `model_adapter.py` | A real HTTP exchange returns tool results under matching call ids |
+| 2 | Conversation history within the context budget, dropping the oldest turns first | `orchestrator.py` | Budget holds; the newest result is always present |
+| 3 | `set_plan` tool that fills the existing, never-used plan in memory | `types.py`, `orchestrator.py` | The plan appears in later requests and in the TUI state |
+| 4 | Loop detection: warn after 4 repeating turns, stop after 8 with `LOOP_DETECTED` | `orchestrator.py` | A-A and A-B-A-B loops are caught; edit-test cycles are not |
+| 5 | Rescan the repository after edits and commands, re-parsing only changed files | `scanner.py`, `orchestrator.py` | New symbols appear in the next request |
+| 6 | Detect the test command (pytest, npm, cargo, go, make) when none is given | `verification/detect.py`, `main.py`, `tui/app.py` | Detected only when the runner is usable |
+| 7 | Separate `HARNESS_TEST_TIMEOUT` (300 s); `run_tests` defaults to the task's command | `shell_ops.py`, `registry.py`, `verifier.py` | Slow suites are not cut off at 60 s |
+| 8 | Parse whole-reply JSON before looking for Markdown fences | `model_adapter.py` | Files containing fenced JSON can be written |
+| 9 | Keep the end of long test output, where failures are summarised | `orchestrator.py` | The last lines reach the model |
+
+Known limit after Part 2: a suite that already fails before the run can never verify. Supply a narrower
+`--test-command` for now; comparing against a baseline test run belongs with Part 4.

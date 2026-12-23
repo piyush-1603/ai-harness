@@ -13,6 +13,7 @@ from src.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
 from src.tools.file_ops import truncate_output
 from src.tools.registry import ToolEngine
 from src.auth.github_auth import check_repo_access, clone_authenticated, parse_repo_identifier
+from src.verification.detect import detect_test_command
 from src.verification.verifier import VerificationEngine
 
 
@@ -124,6 +125,8 @@ def main():
     if verbose:
         print(f"Scanning repository at {workspace_dir}...")
     repo_index = RepositoryScanner().scan(workspace_dir)
+    if not test_command and (test_command := detect_test_command(workspace_dir)):
+        print(f"Detected test command: {test_command}")
 
     task_spec = TaskSpec(
         issue_id="task-1",

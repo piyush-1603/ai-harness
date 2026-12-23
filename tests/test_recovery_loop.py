@@ -260,8 +260,8 @@ def test_recovery_prompt_contains_failure_evidence(tmp_path: Path) -> None:
     prompts_received: list[str] = []
 
     class InspectingAdapter(ModelAdapter):
-        def decide(self, prompt: str):
-            prompts_received.append(prompt)
+        def decide(self, prompt: list[dict]):
+            prompts_received.append(prompt[-1]["content"])
             return super().decide(prompt)
 
     mock_responses = [

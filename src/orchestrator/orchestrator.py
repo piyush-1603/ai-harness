@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import posixpath
+import re
 import time
 from typing import Any, Dict, List, Optional, Union
 
@@ -63,11 +64,54 @@ from src.orchestrator.model_adapter import (
 )
 from src.orchestrator.prompting import PromptBuilder
 from src.orchestrator.recovery import RecoveryDecision, RecoveryManager
+from src.tools.file_ops import truncate_output
 from src.tools.registry import ToolEngine
+from src.tools.schema import describe_tools
 from src.tools.shell_ops import git_reset_hard
 from src.verification.verifier import VerificationEngine
 
 logger = logging.getLogger(__name__)
+
+
+LOOP_WARN_TURNS = 4
+LOOP_STOP_TURNS = 8
+
+
+@dataclass
+class Turn:
+    """One executed tool call. message is the provider's own reply when it used native tool calling."""
+
+    call: ToolCall
+    result: ToolResult
+    message: Optional[dict[str, Any]] = None
+
+    @property
+    def key(self) -> str:
+        return f"{self.call.tool_name.value}({json.dumps(self.call.tool_args, sort_keys=True)})"
+
+    @property
+    def text(self) -> str:
+        r = self.result
+        body = "\n".join(part for part in (r.error, r.output) if part)
+        return body if r.success else f"FAILED (exit code {r.exit_code})\n{body}"
+
+    def to_messages(self, text: str) -> list[dict[str, Any]]:
+        if self.message:
+            calls = [c for c in self.message["tool_calls"] if isinstance(c, dict)]
+            chosen = next((c for c in calls if c.get("id") == self.call.call_id), calls[0]) | {"id": self.call.call_id}
+            return [
+                {**self.message, "role": "assistant", "tool_calls": [chosen]},
+                {"role": "tool", "tool_call_id": self.call.call_id, "content": text},
+            ]
+        call = json.dumps({"tool_name": self.call.tool_name.value, "tool_args": self.call.tool_args})
+        return [{"role": "assistant", "content": call}, {"role": "user", "content": f"TOOL RESULT:\n{text}"}]
+
+
+def repeating_turns(signatures: list[str], window: int) -> bool:
+    """True when the last `window` turns only repeat one or two identical call-and-result pairs."""
+    recent = signatures[-window:]
+    distinct = set(recent)
+    return len(recent) == window and len(distinct) <= 2 and all(recent.count(s) > 1 for s in distinct)
 
 
 class OrchestratorConfig(BaseModel):
@@ -204,7 +248,8 @@ class Orchestrator:
         self.memory_manager.set_hypothesis(f"Investigating: {task_spec.issue_description}")
         self.memory_manager.set_phase(Phase.PLAN)
 
-        repo_index = RepositoryScanner().scan(task_spec.workspace_dir)
+        scanner = RepositoryScanner()
+        repo_index = scanner.scan(task_spec.workspace_dir)
         if hasattr(self.verifier, "begin"):
             self.verifier.begin(task_spec.workspace_dir)
 
@@ -218,9 +263,9 @@ class Orchestrator:
                 pass
         recovery_count = 0
 
-        last_tool_call: Optional[ToolCall] = None
-        last_tool_result: Optional[ToolResult] = None
-        history: list[tuple[ToolCall, ToolResult]] = []
+        history: list[Turn] = []
+        signatures: list[str] = []
+        invalid_reply: Optional[str] = None
         last_verification_failure: Optional[dict[str, Any]] = None
         latest_verification_report: Optional[VerificationReport] = None
         latest_verification_error: Optional[str] = None
@@ -233,13 +278,19 @@ class Orchestrator:
         completion_tokens_accum = 0
 
         while step_count < max_steps:
-            if self.cost >= self.config.cost_limit:
+            over_budget = self.cost >= self.config.cost_limit
+            if over_budget or repeating_turns(signatures, LOOP_STOP_TURNS):
                 self.memory_manager.set_status(TaskStatus.BLOCKED)
                 return self._make_report(
-                    status="blocked_cost_cap",
+                    status="blocked_cost_cap" if over_budget else "failed",
+                    failure_classification=None if over_budget else FailureClassification.LOOP_DETECTED,
                     step_count=step_count,
                     task_spec=task_spec,
-                    last_error=f"Reached cost limit (${self.config.cost_limit:.2f})",
+                    last_error=(
+                        f"Reached cost limit (${self.config.cost_limit:.2f})"
+                        if over_budget
+                        else f"Stopped after {LOOP_STOP_TURNS} turns repeating the same actions with the same results"
+                    ),
                     verified=False,
                     verification_report=latest_verification_report,
                     verification_error=latest_verification_error,
@@ -262,24 +313,19 @@ class Orchestrator:
                 config=profile,
                 repository_index=repo_index,
             )
-            turn_prompt = self._build_turn_prompt(
+            messages = self._build_messages(
                 task_spec=task_spec,
                 context_text=budget_result.text,
-                last_tool_call=last_tool_call,
-                last_tool_result=last_tool_result,
-                recovery_hint=last_verification_failure.get("recovery_hint") if last_verification_failure else None,
+                history=history,
+                max_history_chars=(budget_result.max_tokens - budget_result.estimated_tokens_after) * DEFAULT_CHARS_PER_TOKEN,
                 verification_failure=last_verification_failure,
-                earlier_results=self._render_history(
-                    history,
-                    last_tool_call,
-                    (budget_result.max_tokens - budget_result.estimated_tokens_after) * DEFAULT_CHARS_PER_TOKEN
-                    - len(last_tool_result.output if last_tool_result else ""),
-                ),
+                invalid_reply=invalid_reply,
+                looping=repeating_turns(signatures, LOOP_WARN_TURNS),
             )
 
             # 2. Query model and parse decision
             try:
-                decision = self.model_adapter.decide(turn_prompt)
+                decision = self.model_adapter.decide(messages)
             except ModelAPIError as e:
                 is_rate_limit = (
                     getattr(e, "is_rate_limit", False)
@@ -378,14 +424,10 @@ class Orchestrator:
                     )
                 )
                 # Malformed model response: NEVER execute a tool!
-                last_tool_call = None
-                last_tool_result = ToolResult(
-                    tool_name=ToolName.RUN_BASH,
-                    success=False,
-                    output=f"ModelParseError: {e}. You must output a single valid JSON object.",
-                    error=str(e),
-                )
+                invalid_reply = f"ModelParseError: {e}"
+                signatures.append(invalid_reply)
                 continue
+            invalid_reply = None
 
             # Record token usage and cost
             p_tok, c_tok = self._record_usage()
@@ -579,19 +621,6 @@ class Orchestrator:
                     "recovery_hint": advice.hint,
                     "decision": advice.decision.name,
                 }
-                # Bounded verification evidence for last_tool_call
-                summary = v_sum
-                classification = f_class
-                output_excerpt = (t_out or "")[:1000]
-                bounded_output = f"{summary}\nClassification: {classification}\nOutput:\n{output_excerpt}\nRecovery Hint: {advice.hint}"
-
-                last_tool_call = ToolCall(call_id="verify", tool_name=ToolName.RUN_BASH, tool_args={"command": "verify"})
-                last_tool_result = ToolResult(
-                    tool_name=ToolName.RUN_BASH,
-                    success=False,
-                    output=bounded_output,
-                    error=None,
-                )
                 continue
 
             elif isinstance(decision, ToolCall):
@@ -600,10 +629,19 @@ class Orchestrator:
                 tool_call_counts[call_name] = tool_call_counts.get(call_name, 0) + 1
 
                 # Execute through canonical ToolEngine
-                tool_result = self.tool_engine.execute(decision)
-                last_tool_call = decision
-                last_tool_result = tool_result
-                history.append((decision, tool_result))
+                if decision.tool_name == ToolName.RUN_TESTS and task_spec.test_command and not decision.tool_args.get("test_command"):
+                    decision.tool_args = {**decision.tool_args, "test_command": task_spec.test_command}
+                if decision.tool_name == ToolName.SET_PLAN:
+                    tool_result = self._set_plan(decision.tool_args.get("steps"))
+                else:
+                    tool_result = self.tool_engine.execute(decision)
+                turn = Turn(decision, tool_result, getattr(self.model_adapter, "last_message", None))
+                history.append(turn)
+                signatures.append(f"{turn.key}{re.sub(r'[0-9]+[.][0-9]+', '', turn.text)}")
+                if decision.tool_name == ToolName.RUN_BASH or (
+                    tool_result.success and decision.tool_name in (ToolName.EDIT_FILE, ToolName.WRITE_FILE)
+                ):
+                    repo_index = scanner.scan(task_spec.workspace_dir)
 
                 # Track inspected/modified paths
                 arg_path = decision.tool_args.get("path")
@@ -636,7 +674,7 @@ class Orchestrator:
                 self.memory_manager.record_observation(obs)
 
                 # Record attempt using I1 adapter
-                action_str = f"{decision.tool_name.value}({json.dumps(decision.tool_args, sort_keys=True)})"
+                action_str = f"{decision.tool_name.value}({json.dumps({k: truncate_output(v, 200) if isinstance(v, str) else v for k, v in decision.tool_args.items()}, sort_keys=True)})"
                 attempt = attempt_from_tool_result(
                     tool_result,
                     attempt_id=f"step_{step_count}",
@@ -687,124 +725,100 @@ class Orchestrator:
         self.cost += (p_tok * self.config.input_cost_per_m + c_tok * self.config.output_cost_per_m) / 1_000_000
         return p_tok, c_tok
 
+    def _set_plan(self, steps: Any) -> ToolResult:
+        if not isinstance(steps, list) or not steps or not all(isinstance(s, str) and s.strip() for s in steps):
+            return ToolResult(ToolName.SET_PLAN, success=False, exit_code=1, error="'steps' must be a non-empty list of strings.")
+        self.memory_manager.set_plan(steps)
+        return ToolResult(ToolName.SET_PLAN, output=f"Plan recorded ({len(steps)} steps).")
+
     @staticmethod
-    def _render_history(
-        history: list[tuple[ToolCall, ToolResult]], last_tool_call: Optional[ToolCall], max_chars: int
-    ) -> str:
-        """Renders the newest distinct tool results that fit in max_chars, oldest first."""
-        chunks: list[str] = []
+    def _history_messages(history: list[Turn], max_chars: int) -> tuple[list[dict[str, Any]], int]:
+        """Returns the newest turns that fit in max_chars, oldest first, and how many were left out.
+
+        The latest turn is always included.
+        """
+        kept: list[list[dict[str, Any]]] = []
         seen: set[str] = set()
         edited: set[str] = set()
-        for call, result in reversed(history):
-            args = json.dumps(call.tool_args, sort_keys=True)
-            key = f"{call.tool_name.value}({args})"
+        for turn in reversed(history):
+            call, text = turn.call, turn.text
             path = posixpath.normpath(str(call.tool_args.get("path", ".")))
-            if call is not last_tool_call and key not in seen:
-                stale = call.tool_name == ToolName.READ_FILE and path in edited
-                note = " [OUTDATED: file edited since]" if stale else ""
-                status = "ok" if result.success else "failed"
-                chunk = f"### {key} -> {status}{note}\n{result.output or result.error or ''}\n"
-                if len(chunk) <= max_chars:
-                    chunks.append(chunk)
-                    max_chars -= len(chunk)
-            seen.add(key)
-            if result.success and call.tool_name in (ToolName.EDIT_FILE, ToolName.WRITE_FILE):
+            if turn.key in seen:
+                text = "[Superseded by a later identical call]"
+            elif call.tool_name == ToolName.READ_FILE and path in edited:
+                text = f"[OUTDATED: file edited since]\n{text}"
+            size = len(turn.key) + len(text)
+            if kept and size > max_chars:
+                break
+            max_chars -= size
+            kept.append(turn.to_messages(text))
+            seen.add(turn.key)
+            if turn.result.success and call.tool_name in (ToolName.EDIT_FILE, ToolName.WRITE_FILE):
                 edited.add(path)
-        return "\n".join(reversed(chunks))
+        return [m for messages in reversed(kept) for m in messages], len(history) - len(kept)
 
-    def _build_turn_prompt(
+    def _system_prompt(self, task_spec: TaskSpec) -> str:
+        reply_format = (
+            "Call exactly one tool per turn."
+            if getattr(self.model_adapter, "native_tools", False)
+            else "Reply with a single JSON object and nothing else.\n"
+            'Tool call: {"tool_name": "<name>", "tool_args": {...}}\n'
+            'Finished: {"action": "complete", "message": "<summary>"}\n\n'
+            f"TOOLS:\n{describe_tools()}"
+        )
+        return f"""You are an autonomous coding agent working in a repository. Fix the task you are given.
+
+WORKFLOW:
+1. Find the relevant code. For anything beyond a small fix, record a short plan with set_plan and update it if it changes.
+2. Reproduce the problem when practical, then fix its cause.
+3. Run the tests and review git_diff.
+4. Call complete. The harness then verifies your work independently.
+
+RULES:
+- Do not modify or delete existing test files. Put new tests in new files.
+- Your work is verified with: {task_spec.test_command or "(no test command configured)"}
+
+{reply_format}"""
+
+    def _build_messages(
         self,
         task_spec: TaskSpec,
-        context_text: Optional[str] = None,
-        context_bundle: Optional[ContextBundle] = None,
-        last_tool_call: Optional[ToolCall] = None,
-        last_tool_result: Optional[ToolResult] = None,
-        recovery_hint: Optional[str] = None,
+        context_text: str,
+        history: list[Turn],
+        max_history_chars: int,
         verification_failure: Optional[dict[str, Any]] = None,
-        earlier_results: str = "",
-    ) -> str:
-        ctx_str = context_text if context_text is not None else (context_bundle.render_text() if context_bundle is not None else "")
-        prompt_parts: list[str] = [
-            "You are an autonomous AI coding agent. You can explore a repository, edit files, and run tests.",
-            "Your goal is to fix the issue described and verify your changes.",
-            "",
-            "AVAILABLE TOOLS:",
-            "1. read_file(path: str, start_line: int = 1, end_line: int = -1)",
-            "2. edit_file(path: str, search_block: str, replace_block: str)",
-            "3. write_file(path: str, content: str)",
-            "4. run_bash(command: str, timeout: int = 60)",
-            "5. run_tests(test_command: str = None, timeout: int = 60)",
-            "6. git_diff(path: str = None)",
-            "7. git_status()",
-            "8. grep_search(query: str, path: str = '.')",
-            "9. list_directory(path: str = '.')",
-            "",
-            "RESPONSE FORMAT:",
-            "Respond ONLY with a single JSON object. No conversational prefix or markdown outside the JSON.",
-            "For a tool call:",
-            '{"tool_name": "<tool_name>", "tool_args": { ... }}',
-            "For completion:",
-            '{"action": "complete", "message": "<resolution description>"}',
-            "",
-            "RULES:",
-            "- Do not modify or delete existing test files. Put new tests in new files.",
-            f"- Your work is verified with: {task_spec.test_command or '(no test command configured)'}",
-            "",
-            ctx_str,
-        ]
-
-        if earlier_results:
-            prompt_parts.extend(["", "## EARLIER TOOL RESULTS", earlier_results])
-
-        if last_tool_call is None and last_tool_result is not None:
-            prompt_parts.extend(["", "## INVALID RESPONSE", last_tool_result.output])
-
-        if last_tool_call is not None and last_tool_result is not None:
-            prompt_parts.extend([
-                "",
-                "## LAST TOOL EXECUTION",
-                f"Tool: {last_tool_call.tool_name.value}",
-                f"Arguments: {json.dumps(last_tool_call.tool_args)}",
-                f"Success: {last_tool_result.success}",
-                f"Output:\n{last_tool_result.output if last_tool_result.success else (last_tool_result.error or last_tool_result.output or 'Tool failed without error output')}",
-            ])
-
+        invalid_reply: Optional[str] = None,
+        looping: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Stable content first (rules, past turns), then one message with the current state."""
+        turns, omitted = self._history_messages(history, max_history_chars)
+        state = ["# CURRENT STATE", context_text]
+        if omitted:
+            state.append(f"({omitted} older tool calls were left out to save space. Read files again if you need them.)")
         if verification_failure:
-            v_status = verification_failure.get("status", "FAILED")
-            f_class = verification_failure.get("failure_classification", "UNKNOWN")
-            t_cmd = verification_failure.get("test_command", "")
-            t_out = (verification_failure.get("test_output") or "").strip()
-            v_sum = verification_failure.get("summary", "")
+            f = verification_failure
+            state.append(
+                "## VERIFICATION FAILURE (from your last attempt to complete)\n"
+                f"Verification Status: {f['status']}\n"
+                f"Failure Classification: {f['failure_classification']}\n"
+                f"Test Command: {f['test_command']}\n"
+                f"Verification Summary: {f['summary']}"
+            )
+            if output := (f["test_output"] or "").strip():
+                state.append(f"Test Output:\n{truncate_output(output, 3000)}")
+            state.append(f"## RECOVERY HINT\n{f['recovery_hint']}")
+        if invalid_reply:
+            state.append(f"## INVALID RESPONSE\nYour last reply was not executed. {invalid_reply}")
+        if looping:
+            state.append("## REPEATED ACTIONS\nYour recent turns repeat the same actions with the same results. Try something different.")
+        state.append("What is your next action?")
 
-            v_lines = [
-                "",
-                "## VERIFICATION FAILURE",
-                f"Verification Status: {v_status}",
-                f"Failure Classification: {f_class}",
-                f"Test Command: {t_cmd}",
-                f"Verification Summary: {v_sum}",
-            ]
-            if t_out:
-                v_lines.extend([
-                    "Test Output:",
-                    t_out[:2000] if len(t_out) > 2000 else t_out,
-                ])
-            prompt_parts.extend(v_lines)
-
-        hint = recovery_hint or (verification_failure.get("recovery_hint") if verification_failure else None)
-        if hint:
-            prompt_parts.extend([
-                "",
-                "## RECOVERY HINT",
-                hint,
-            ])
-
-        prompt_parts.extend([
-            "",
-            "What is your next action? Respond with a single JSON object.",
-        ])
-
-        return "\n".join(prompt_parts)
+        opening = [{"role": "user", "content": "Work on the task. The latest message holds the task and current state."}]
+        return [
+            {"role": "system", "content": self._system_prompt(task_spec)},
+            *(opening + turns if turns else []),
+            {"role": "user", "content": "\n\n".join(state)},
+        ]
 
     def _build_scratchpad_from_memory(self, task_spec: Optional[TaskSpec] = None) -> ScratchpadState:
         try:

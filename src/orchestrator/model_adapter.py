@@ -21,6 +21,7 @@ import urllib.error
 import urllib.request
 
 from src.common.types import ToolCall, ToolName
+from src.tools.schema import TOOL_SCHEMAS
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +60,13 @@ class ModelCompletion:
     message: str
 
 
+def _is_json_object(text: str) -> bool:
+    try:
+        return isinstance(json.loads(text), dict)
+    except json.JSONDecodeError:
+        return False
+
+
 class ModelAdapter:
     """
     Adapter for foundation model communication.
@@ -83,7 +91,10 @@ class ModelAdapter:
         mock_mode: bool = False,
         mock_responses: Optional[List[str]] = None,
         max_retries: Optional[int] = None,
+        native_tools: Optional[bool] = None,
     ) -> None:
+        self.native_tools = os.environ.get("HARNESS_NATIVE_TOOLS", "1") != "0" if native_tools is None else native_tools
+        self.last_message: Optional[Dict[str, Any]] = None
         self.max_retries = int(os.environ.get("HARNESS_MAX_RETRIES", "4")) if max_retries is None else max_retries
         self.mock_mode = bool(mock_mode)
         self._mock_responses = list(mock_responses or [])
@@ -123,9 +134,10 @@ class ModelAdapter:
             status = e.code
             retry_after = str((e.headers or {}).get("Retry-After") or "")
             try:
+                detail = e.read(400).decode("utf-8", errors="replace").replace(self.api_key or "\0", "[key]").strip()
                 e.close()
             except Exception:
-                pass
+                detail = ""
             if status in (401, 403):
                 raise ModelAPIError("Authentication failed: invalid or unauthorized API key (HTTP 401/403)", status_code=status) from None
             elif status == 429:
@@ -138,7 +150,7 @@ class ModelAdapter:
             elif status >= 500:
                 raise ModelAPIError(f"Model server error (HTTP {status})", status_code=status, retryable=True) from None
             else:
-                raise ModelAPIError(f"Model API error (HTTP {status})", status_code=status) from None
+                raise ModelAPIError(f"Model API error (HTTP {status}): {detail}", status_code=status) from None
         except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError) as e:
             raise ModelAPIError(f"Connection failure to model endpoint: {type(e).__name__}", retryable=True) from None
         except Exception as e:
@@ -156,8 +168,9 @@ class ModelAdapter:
                 time.sleep(delay)
         raise AssertionError("unreachable")
 
-    def call_model(self, prompt: str) -> str:
-        """Sends prompt to the model and returns the raw response string."""
+    def call_model(self, prompt: Union[str, List[Dict[str, Any]]]) -> str:
+        """Sends a prompt or message list to the model and returns the raw response string."""
+        self.last_message = None
         if self.mock_mode:
             if self._mock_index >= len(self._mock_responses):
                 raise ModelAPIError("Mock responses exhausted: no more responses configured.")
@@ -177,9 +190,11 @@ class ModelAdapter:
 
         payload = {
             "model": self.model,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [{"role": "user", "content": prompt}] if isinstance(prompt, str) else prompt,
             "temperature": 0.0,
         }
+        if self.native_tools:
+            payload["tools"] = TOOL_SCHEMAS
         data = json.dumps(payload).encode("utf-8")
         headers = {
             "Content-Type": "application/json",
@@ -216,6 +231,7 @@ class ModelAdapter:
 
         if tool_calls and isinstance(tool_calls, list) and len(tool_calls) > 0:
             content = json.dumps(msg)
+            self.last_message = msg
         elif content is None:
             if "content" not in msg and "tool_calls" not in msg:
                 raise ModelAPIError("Missing 'content' in API response message")
@@ -252,7 +268,7 @@ class ModelAdapter:
 
         # Check for markdown code blocks containing json
         code_block_pattern = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
-        code_blocks = code_block_pattern.findall(text)
+        code_blocks = [] if _is_json_object(text) else code_block_pattern.findall(text)
 
         candidate_json_strs: List[str] = []
         if code_blocks:
@@ -486,6 +502,8 @@ class ModelAdapter:
 
 
     def _extract_json_block(self, text: str) -> str:
+        if _is_json_object(text):
+            return text.strip()
         # Try to find a code block first
         code_block_pattern = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
         code_blocks = code_block_pattern.findall(text)
@@ -503,7 +521,7 @@ class ModelAdapter:
             
         raise ModelFormatError("No valid bracketed JSON block found in the output.")
 
-    def decide(self, prompt: str) -> Union[ToolCall, ModelCompletion]:
+    def decide(self, prompt: Union[str, List[Dict[str, Any]]]) -> Union[ToolCall, ModelCompletion]:
         """Calls the model and returns a validated ToolCall or ModelCompletion."""
         raw_text = self.call_model(prompt)
         

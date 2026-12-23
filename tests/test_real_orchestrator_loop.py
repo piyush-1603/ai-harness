@@ -457,7 +457,7 @@ class TestRealOrchestrationLoop(unittest.TestCase):
             # Scenario D
             self.assertTrue(mock_budgeter.fit.called)
             for p in prompts_seen:
-                self.assertIn("MOCK_FINAL_BUDGET_CONTEXT_TEXT", p)
+                self.assertIn("MOCK_FINAL_BUDGET_CONTEXT_TEXT", p[-1]["content"])
 
             # Scenario F, H
             self.assertEqual(report["status"], "completed")
