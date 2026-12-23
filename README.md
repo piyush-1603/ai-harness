@@ -165,6 +165,14 @@ make test
 ```
 Or run `.venv/bin/python -m pytest -q`. The suite includes deterministic model tests and headless Textual interaction tests; a live provider key is not required. `tests/test_sandbox.py` runs real containers and is skipped without Docker and the `python:3.12-slim` image. `make lint` runs the linter. It does not establish that your provider credentials work.
 
+### Evaluate with a real model
+
+```bash
+.venv/bin/python -m benchmarks.live_eval --sandbox-image python:3.12-slim
+```
+
+This runs five small bug-fixing tasks and grades them with hidden tests the agent never sees. It also counts false success claims: runs the harness called verified that the hidden tests reject. The verifier is only as strong as the project's own tests, so these can happen. Results from a local model are in `benchmarks/results/`. The tasks are tiny and written for this project, so treat the score as a smoke test rather than a benchmark.
+
 For focused interactive TUI checks:
 
 ```bash

@@ -274,7 +274,17 @@ def edit_file(
         )
 
     new_content = content.replace(search_block, replace_block, 1)
-    first_line = content[: content.index(search_block)].count("\n") + 1
+    before = content[: content.index(search_block)]
+    first_line = before.count("\n") + 1
+    note = ""
+    indent = before[before.rfind("\n") + 1 :]
+    if target_path.suffix == ".py" and indent and indent.isspace() and _syntax_error(content) is None and _syntax_error(new_content):
+        # Models often drop the indentation shared by the whole block. Restore it only when that gives valid code.
+        first, *rest = replace_block.splitlines(keepends=True)
+        shifted = first + "".join(indent + line if line.strip() else line for line in rest) if rest else replace_block
+        if _syntax_error(repaired := content.replace(search_block, shifted, 1)) is None:
+            new_content, replace_block = repaired, shifted
+            note = " Missing indentation was added to match the replaced line."
     region = _numbered_region(new_content, first_line, first_line + replace_block.count("\n"))
     if target_path.suffix == ".py" and _syntax_error(content) is None and (problem := _syntax_error(new_content)):
         return ToolResult(
@@ -324,7 +334,7 @@ def edit_file(
     return ToolResult(
         tool_name=ToolName.EDIT_FILE,
         success=True,
-        output=f"Successfully edited '{path}' (1 replacement applied). It now reads:\n{region}",
+        output=f"Successfully edited '{path}' (1 replacement applied).{note} It now reads:\n{region}",
         duration_sec=time.perf_counter() - start_time,
     )
 
