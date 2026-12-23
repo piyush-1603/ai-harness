@@ -2,13 +2,11 @@ import asyncio
 import pytest
 from copy import deepcopy
 
-from src.memory.manager import MemoryManager
-from src.memory.models import Failure, Observation, Attempt, Discovery
-from src.context.diagnostics import ContextDiagnosticsEngine
-from src.tui.data import TUIDataProvider
-from src.tui.app import HarnessTUI
-from src.tui.screens.context import ContextScreen
-from src.tui.screens.memory import MemoryScreen
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.memory.models import Failure, Observation
+from ai_harness.context.diagnostics import ContextDiagnosticsEngine
+from ai_harness.tui.data import TUIDataProvider
+from ai_harness.tui.app import HarnessTUI
 from textual.widgets import Static
 
 @pytest.fixture
@@ -75,7 +73,7 @@ def test_context_selected_skipped_mapping(memory, tmp_path):
     memory.add_observation(Observation("tool", "tool", "obs summary"))
     prov = TUIDataProvider(memory, ContextDiagnosticsEngine())
     data = prov.get_context_data()
-    candidates = data.selected_candidates + data.skipped_candidates
+    data.selected_candidates + data.skipped_candidates
     # Every candidate in selected must have selected=True and vice versa
     for c in data.selected_candidates:
         assert c.selected is True
@@ -128,7 +126,7 @@ def test_memory_repeated_failure_count_renders(memory):
 def test_memory_artifact_metadata_no_full_read(memory, monkeypatch):
     # Simulate that get_artifact would raise if called
     called = []
-    original = getattr(memory, "get_artifact", None)
+    getattr(memory, "get_artifact", None)
     def boom(ref):
         called.append(ref)
         raise AssertionError("get_artifact was called!")

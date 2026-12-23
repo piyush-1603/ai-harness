@@ -1,7 +1,6 @@
-import os
 from pathlib import Path
 import pytest
-from src.context.scanner import RepositoryScanner, ScannerConfig, RepositoryIndex
+from ai_harness.context.scanner import RepositoryScanner, ScannerConfig
 
 def test_symlink_escape_not_indexed(tmp_path):
     repo = tmp_path / "repo"

@@ -1,20 +1,20 @@
 import copy
 
-from src.common.types import (
+from ai_harness.common.types import (
     ToolResult,
     ToolName,
     VerificationReport,
     VerificationStatus,
     FailureClassification,
 )
-from src.memory.adapters import (
+from ai_harness.memory.adapters import (
     observation_from_tool_result,
     verification_from_report,
     failure_from_verification_report,
     attempt_from_tool_result,
 )
-from src.memory.models import Observation, VerificationResult, Failure, Attempt
-from src.memory.manager import MemoryManager
+from ai_harness.memory.models import Observation, VerificationResult, Failure, Attempt
+from ai_harness.memory.manager import MemoryManager
 
 def test_observation_from_tool_result_success():
     res = ToolResult(

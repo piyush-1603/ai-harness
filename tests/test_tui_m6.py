@@ -1,15 +1,14 @@
 import asyncio
 import pytest
 from copy import deepcopy
-from pathlib import Path
 
-from src.memory.manager import MemoryManager
-from src.memory.models import Failure, Observation
-from src.context.scanner import RepositoryScanner, RepositoryIndex
-from src.context.diagnostics import ContextDiagnosticsEngine
-from src.tui.data import TUIDataProvider
-from src.tui.app import HarnessTUI
-from src.tui.models import EventItemData
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.memory.models import Failure
+from ai_harness.context.scanner import RepositoryScanner
+from ai_harness.context.diagnostics import ContextDiagnosticsEngine
+from ai_harness.tui.data import TUIDataProvider
+from ai_harness.tui.app import HarnessTUI
+from ai_harness.tui.models import EventItemData
 from textual.widgets import Static
 
 @pytest.fixture
@@ -153,7 +152,7 @@ def test_events_ordering_matches_provider(memory):
 
 def test_events_long_descriptions_truncated_in_screen_only(provider, memory):
     long_summary = "x" * 200
-    from src.memory.models import Discovery
+    from ai_harness.memory.models import Discovery
     # Discovery(statement, evidence)
     memory.add_discovery(Discovery(statement=long_summary, evidence="evidence"))
 

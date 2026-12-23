@@ -1,18 +1,14 @@
 """Tests for Person B Pipeline Repair P3: Independent Successful and Failed Attempt Windows."""
 
-import pytest
 
-from src.context.builder import ContextBuilder
-from src.context.bundle import ContextBundle
-from src.context.config import ContextConfig
-from src.context.policy import (
+from ai_harness.context.builder import ContextBuilder
+from ai_harness.context.config import ContextConfig
+from ai_harness.context.policy import (
     AdaptiveContextPolicy,
-    PressureLevel,
-    RepositoryScope,
 )
-from src.context.scanner import RepositoryIndex
-from src.context.symbols import FileSymbols, SymbolRecord
-from src.memory.models import (
+from ai_harness.context.scanner import RepositoryIndex
+from ai_harness.context.symbols import FileSymbols, SymbolRecord
+from ai_harness.memory.models import (
     Attempt,
     Phase,
     TaskState,

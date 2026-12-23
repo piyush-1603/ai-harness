@@ -2,11 +2,11 @@
 import asyncio
 import pytest
 
-from src.tui.app import HarnessTUI
-from src.tui.data import TUIDataProvider
-from src.tui.widgets.navigation import NavigationWidget
-from src.memory.manager import MemoryManager
-from src.context.diagnostics import ContextDiagnosticsEngine
+from ai_harness.tui.app import HarnessTUI
+from ai_harness.tui.data import TUIDataProvider
+from ai_harness.tui.widgets.navigation import NavigationWidget
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.context.diagnostics import ContextDiagnosticsEngine
 from textual.widgets import Static, Input
 
 
@@ -50,7 +50,7 @@ async def _wait_for_overview(app):
 def test_standby_renders_prompt_input(standby_provider):
     async def run():
         app = HarnessTUI(provider=standby_provider, live=False, interactive=True)
-        async with app.run_test() as pilot:
+        async with app.run_test():
             await _wait_for_overview(app)
             assert _get_input(app) is not None
 
@@ -63,7 +63,7 @@ def test_standby_renders_prompt_input(standby_provider):
 def test_standby_input_is_enabled(standby_provider):
     async def run():
         app = HarnessTUI(provider=standby_provider, live=False, interactive=True)
-        async with app.run_test() as pilot:
+        async with app.run_test():
             await _wait_for_overview(app)
             assert not _get_input(app).disabled
 
@@ -76,7 +76,7 @@ def test_standby_input_is_enabled(standby_provider):
 def test_standby_status_shows_ready(standby_provider):
     async def run():
         app = HarnessTUI(provider=standby_provider, live=False, interactive=True)
-        async with app.run_test() as pilot:
+        async with app.run_test():
             await _wait_for_overview(app)
             rendered = _nav_text(app)
             assert "READY" in rendered
@@ -124,7 +124,7 @@ def test_set_busy_false_reenables_input(standby_provider):
 def test_non_interactive_no_prompt_input(standby_provider):
     async def run():
         app = HarnessTUI(provider=standby_provider, live=False, interactive=False)
-        async with app.run_test() as pilot:
+        async with app.run_test():
             await _wait_for_overview(app)
             assert len(app.screen.query("#prompt-input")) == 0
 
@@ -206,7 +206,7 @@ def test_worker_repeated_prompts_without_credentials(tmp_path):
 
 
 async def _check_real_worker(workspace):
-    from src.context.scanner import RepositoryScanner
+    from ai_harness.context.scanner import RepositoryScanner
 
     memory = MemoryManager(base_dir=".harness")
     memory.initialize_task("interactive-standby", "Ready")

@@ -16,8 +16,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 import urllib.error
 
-from src.common.types import ToolCall, ToolName
-from src.orchestrator.model_adapter import (
+from ai_harness.common.types import ToolCall, ToolName
+from ai_harness.orchestrator.model_adapter import (
     ModelAdapter,
     ModelAPIError,
     ModelCompletion,

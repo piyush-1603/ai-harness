@@ -1,13 +1,11 @@
-import os
 import json
 import hashlib
 import datetime
 from pathlib import Path
 
-from src.context.builder import ContextBuilder
-from src.context.config import ContextConfig
-from src.context.policy import RepositoryScope
-from src.context.budget import estimate_tokens, DEFAULT_CHARS_PER_TOKEN, ContextBudgeter
+from ai_harness.context.config import ContextConfig
+from ai_harness.context.policy import RepositoryScope
+from ai_harness.context.budget import estimate_tokens, DEFAULT_CHARS_PER_TOKEN, ContextBudgeter
 from benchmarks.baseline import StaticContextBaseline
 from benchmarks.scenarios import create_scenarios
 from benchmarks.metrics import calculate_metrics, BenchmarkMetrics, AggregateMetrics

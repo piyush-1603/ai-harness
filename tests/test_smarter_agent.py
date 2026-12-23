@@ -8,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from src.common.types import TaskSpec, ToolName
-from src.context.scanner import RepositoryScanner
-from src.memory.manager import MemoryManager
-from src.orchestrator.model_adapter import ModelAdapter, ModelAPIError, ModelParseError
-from src.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
-from src.tools.registry import ToolEngine
-from src.tools.schema import TOOL_SCHEMAS
-from src.verification.detect import detect_test_command
+from ai_harness.common.types import TaskSpec, ToolName
+from ai_harness.context.scanner import RepositoryScanner
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.orchestrator.model_adapter import ModelAdapter, ModelAPIError, ModelParseError
+from ai_harness.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
+from ai_harness.tools.registry import ToolEngine
+from ai_harness.tools.schema import TOOL_SCHEMAS
+from ai_harness.verification.detect import detect_test_command
 
 FIX = ("edit_file", {"path": "calc.py", "search_block": "a - b", "replace_block": "a + b"})
 DONE = ("complete", {"message": "done"})
@@ -160,9 +160,12 @@ def test_rescan_matches_a_fresh_scan(ws: Path):
     assert scanner.scan(ws).to_dict() == RepositoryScanner().scan(ws).to_dict()
 
 
-def test_invalid_plan_is_explained(ws: Path, provider):
-    _, requests, memory = run(ws, provider, [("set_plan", {"steps": "fix"}), FIX, DONE])
-    assert "non-empty list of strings" in requests[1]["messages"][3]["content"] and memory.get_state().plan == []
+def test_invalid_and_repeated_plans_are_explained(ws: Path, provider):
+    plan = ("set_plan", {"steps": ["fix it"]})
+    _, requests, memory = run(ws, provider, [("set_plan", {"steps": "fix"}), plan, plan, FIX, DONE])
+    results = [m["content"] for m in requests[-1]["messages"] if m["role"] == "tool"]
+    assert "non-empty list of strings" in results[0] and "Plan recorded" in requests[2]["messages"][-2]["content"]
+    assert "already recorded" in requests[3]["messages"][-2]["content"] and memory.get_state().plan == ["fix it"]
 
 
 def test_long_test_output_keeps_the_summary_at_the_end(ws: Path, provider):
@@ -239,3 +242,16 @@ def test_truncated_file_content_is_never_written():
     reply = '{"name": "write_file", "arguments": {"path": "a.py", "content": "def half('
     with pytest.raises(ModelParseError):
         ModelAdapter(mock_mode=True, mock_responses=[reply]).decide("p")
+
+
+def test_pointless_and_forbidden_edits_are_refused_immediately(ws: Path, provider):
+    tests = (ws / "test_calc.py").read_text()
+    same = ("edit_file", {"path": "calc.py", "search_block": "a - b", "replace_block": "a - b"})
+    tamper = ("write_file", {"path": "./test_calc.py", "content": "pass"})
+    new_test = ("write_file", {"path": "test_more.py", "content": "x = 1\n"})
+    report, requests, _ = run(ws, provider, [same, tamper, ("write_file", {"path": "conftest.py", "content": ""}), new_test, FIX, DONE])
+    results = [m["content"] for m in requests[-1]["messages"] if m["role"] == "tool"]
+    assert "nothing would change" in results[0]
+    assert "protected" in results[1] and "protected" in results[2] and "Successfully" in results[3]
+    assert (ws / "test_calc.py").read_text() == tests and not (ws / "conftest.py").exists()
+    assert report["verified"] and report["recovery_attempts"] == 0

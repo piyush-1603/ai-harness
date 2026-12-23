@@ -1,8 +1,7 @@
-from src.memory.models import TaskState
-from src.context.scanner import RepositoryIndex
-from src.context.config import ContextConfig
-from src.context.policy import RepositoryScope
-from src.context.builder import ContextBuilder
+from ai_harness.memory.models import TaskState
+from ai_harness.context.scanner import RepositoryIndex
+from ai_harness.context.config import ContextConfig
+from ai_harness.context.policy import RepositoryScope
 
 class StaticContextBaseline:
     """
@@ -41,9 +40,8 @@ class StaticContextBaseline:
         # we should build the baseline bundle directly!
         
         # Or, we can just use the naive baseline logic.
-        from src.context.bundle import ContextBundle
-        from src.memory.models import TokenUsage
-        from src.context.budget import estimate_tokens
+        from ai_harness.context.bundle import ContextBundle
+        from ai_harness.memory.models import TokenUsage
         
         # 1. Base Task & Lifecycle (core)
         task = state.task
@@ -80,7 +78,7 @@ class StaticContextBaseline:
         
         if repo:
             # Reimplement _format_symbols_compact and _format_local_imports_compact
-            from src.context.builder import _format_symbols_compact, _format_local_imports_compact
+            from ai_harness.context.builder import _format_symbols_compact, _format_local_imports_compact
             
             local_import_neighbors = []
             for f in focus_files:

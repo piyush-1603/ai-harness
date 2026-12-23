@@ -26,12 +26,12 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-Alternatively, run `make setup` after cloning. Dependencies include `pydantic`, `jinja2`, `pytest`, and `textual`.
+Alternatively, run `make setup` after cloning. This installs the package with its two dependencies (`pydantic`, `textual`), the development tools, and the `ai-harness` and `ai-harness-tui` commands.
 
 ### 2. Preview the TUI without an API key
 
 ```bash
-.venv/bin/python -m src.tui.app --demo
+.venv/bin/ai-harness-tui --demo
 ```
 
 Demo mode displays sample data; it does not run an agent or modify a target repository. Press `q` to quit.
@@ -62,7 +62,7 @@ Clone the target repository separately and install its dependencies using that p
 ```bash
 export HARNESS_TEST_COMMAND="/absolute/path/to/target-repo/.venv/bin/python -m pytest -q"
 
-.venv/bin/python -m src.tui.app \
+.venv/bin/ai-harness-tui \
   --workspace "/absolute/path/to/target-repo"
 ```
 
@@ -89,7 +89,7 @@ While input is focused, letters and digits are task text. Press `Esc` before usi
 For a CLI run, use the same provider configuration and target test command:
 
 ```bash
-.venv/bin/python -m src.main \
+.venv/bin/ai-harness \
   --issue "Fix the incorrect result in calculator.add without modifying tests" \
   --workspace "/absolute/path/to/target-repo" \
   --test-command "$HARNESS_TEST_COMMAND" \
@@ -99,7 +99,7 @@ For a CLI run, use the same provider configuration and target test command:
 In another terminal, change to the **same `ai-harness` directory** and run:
 
 ```bash
-.venv/bin/python -m src.tui.app \
+.venv/bin/ai-harness-tui \
   --task task-1 \
   --workspace "/absolute/path/to/target-repo"
 ```
@@ -119,6 +119,8 @@ CLI runs use `task-1`. The monitor reads `.harness/` relative to the launch dire
 | `HARNESS_TEST_COMMAND` | Detected | Verification command for CLI and interactive TUI. CLI `--test-command` takes precedence when nonempty. If neither is set, the harness looks for a pytest, npm, cargo, go or make test setup whose runner is installed. |
 | `HARNESS_TEST_TIMEOUT` | `300` | Timeout in seconds for the test command, in both the `run_tests` tool and the verifier. |
 | `HARNESS_NATIVE_TOOLS` | `1` | Set to `0` for models or providers without native tool calling; the model then replies in plain JSON. |
+| `HARNESS_SANDBOX_IMAGE` | Unset | Docker image for running commands and tests. Same as CLI `--sandbox-image`; also used by the TUI. |
+| `HARNESS_SANDBOX_NETWORK` | `none` | Docker network for sandboxed commands. |
 | `HARNESS_MAX_STEPS` | `30` | CLI step limit; when nonempty it overrides `--max-attempts`. Interactive TUI currently uses a fixed 30-step limit. |
 | `HARNESS_MAX_RECOVERIES` | `5` | Maximum verification recovery cycles in either execution mode. |
 | `HARNESS_TOOL_TIMEOUT` | `60` | CLI tool engine default timeout in seconds. Interactive TUI uses the tool engine default of 60 seconds. Test runs use `HARNESS_TEST_TIMEOUT`. |
@@ -140,7 +142,7 @@ The TUI context counter estimates tokens as roughly one token per four character
 ```bash
 make setup
 ```
-Initializes a virtual environment in `.venv/` and installs dependencies from `requirements.txt` (`pydantic`, `jinja2`, `pytest`, `textual`).
+Initializes a virtual environment in `.venv/` and installs the package with its development tools.
 
 ### Run
 ```bash
@@ -148,7 +150,7 @@ make run ISSUE="description of the issue"
 ```
 Or with custom CLI options:
 ```bash
-.venv/bin/python -m src.main \
+.venv/bin/ai-harness \
   --issue "fix the bug in the calculator implementation" \
   --workspace "/path/to/workspace" \
   --test-command "python3 -B test_calculator.py" \
@@ -159,7 +161,7 @@ Or with custom CLI options:
 ```bash
 make test
 ```
-Or run `.venv/bin/python -m pytest -q`. The suite includes deterministic model tests and headless Textual interaction tests; a live provider key is not required. It does not establish that your provider credentials work.
+Or run `.venv/bin/python -m pytest -q`. The suite includes deterministic model tests and headless Textual interaction tests; a live provider key is not required. `tests/test_sandbox.py` runs real containers and is skipped without Docker and the `python:3.12-slim` image. `make lint` runs the linter. It does not establish that your provider credentials work.
 
 For focused interactive TUI checks:
 
@@ -181,7 +183,7 @@ For focused interactive TUI checks:
 
 ## Exit-Code Semantics
 
-The CLI entrypoint (`python -m src.main`) uses the following exit codes. Exiting the TUI is not a task-success signal:
+The CLI entrypoint (`python -m ai_harness.main`) uses the following exit codes. Exiting the TUI is not a task-success signal:
 
 - **`0` (Success)**: Task completed and independently verified. Requires:
   1. Orchestrator status is `completed` or `resolved`.
@@ -261,5 +263,17 @@ Cost: $0.00
 ## Security & Secrets
 
 - Credentials are read from the environment. Keep API keys out of prompts and committed files. `.env`, `.env.*` (except `.env.example`), and `.harness/` artifacts are ignored by Git.
-- The agent can edit files and execute local shell commands. Use a dedicated checkout with a clean starting state so its changes can be reviewed; this is not an isolated sandbox.
+- Without a sandbox, the agent's shell commands run on your machine as your user. Use a dedicated checkout, or the sandbox below.
+- With `--sandbox-image`, every agent command and the verification run happen in a throwaway container: no network, no credentials, no capabilities, limited memory and processes, and only the workspace mounted, with `.git` read-only. The image must already contain the project's runtime and test dependencies, and the workspace must be the root of a git repository. Set `--test-command` yourself, because detection looks at your machine rather than the image.
+
+  ```bash
+  docker pull python:3.12-slim
+  .venv/bin/ai-harness --sandbox-image python:3.12-slim --workspace /path/to/repo \
+    --test-command "python -m unittest" --issue "..."
+  ```
+- The file tools run on the host but cannot leave the workspace or write inside `.git`.
 - Variables ending in `API_KEY`, `_TOKEN`, `_SECRET` or `_ACCESS_KEY` are removed from the environment of commands the agent runs. This is not isolation: commands still run as your user.
+
+## Credits
+
+Built for the LCC × DevClub AI Coding Harness Hackathon 2026 by a team of three. The process-group timeout handling in `ai_harness/tools/shell_ops.py` and the repository's style guide come from [mini-SWE-agent](https://github.com/SWE-agent/mini-swe-agent) (MIT, see `LICENSE.md`).

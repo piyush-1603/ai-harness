@@ -22,22 +22,20 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from src.common.types import (
+from ai_harness.common.types import (
     FailureClassification,
     TaskSpec,
-    ToolName,
-    ToolResult,
     VerificationReport,
     VerificationStatus,
 )
-from src.context.budget import ContextBudgetResult
-from src.context.policy import ContextProfile
-from src.memory.manager import MemoryManager
-from src.memory.models import Phase, TaskStatus
-from src.orchestrator.model_adapter import ModelAdapter, ModelAPIError
-from src.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
-from src.tools.registry import ToolEngine
-from src.verification.verifier import VerificationEngine
+from ai_harness.context.budget import ContextBudgetResult
+from ai_harness.context.policy import ContextProfile
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.memory.models import Phase, TaskStatus
+from ai_harness.orchestrator.model_adapter import ModelAdapter, ModelAPIError
+from ai_harness.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
+from ai_harness.tools.registry import ToolEngine
+from ai_harness.verification.verifier import VerificationEngine
 
 
 def make_success_report():
@@ -356,18 +354,12 @@ class TestRealOrchestrationLoop(unittest.TestCase):
             engine = ToolEngine(workspace_dir=tmp_dir)
             orch = Orchestrator(model_adapter=adapter, tool_engine=engine)
 
-            # Before running, orch.context must be None
-            self.assertIsNone(orch.context)
-
             task = TaskSpec(
                 issue_id="test-no-stub-ctx",
                 issue_description="Verify no StubContext",
                 workspace_dir=tmp_dir,
             )
             report = orch.run(task)
-
-            # After running, orch.context must STILL be None (StubContext never instantiated)
-            self.assertIsNone(orch.context)
 
             # Report scratchpad must be populated from MemoryManager authoritative state
             sp = report["scratchpad"]
@@ -378,7 +370,7 @@ class TestRealOrchestrationLoop(unittest.TestCase):
             self.assertTrue(len(sp.attempt_history) > 0)
             self.assertIn("read_file", sp.attempt_history[0])
 
-    @patch("src.orchestrator.orchestrator.RepositoryScanner")
+    @patch("ai_harness.orchestrator.orchestrator.RepositoryScanner")
     def test_i2_scenarios(self, mock_scanner_cls):
         """TEST I2: Comprehensive pipeline verification for Person B integration."""
         mock_scanner = MagicMock()
@@ -1025,20 +1017,6 @@ class TestSlice4VerificationIntegration(unittest.TestCase):
                 )
                 self.assertEqual(report["status"], "failed")
                 self.assertFalse(report["verified"])
-
-    def test_orchestrator_construction_no_undefined_stub_context(self):
-        """Regression: orchestrator construction with context=None runs legacy cleanly without NameError."""
-        from src.orchestrator.test_orchestrator import StubToolEngine, StubVerifier, StubModel
-        orch = Orchestrator(
-            context=None,
-            tools=StubToolEngine(),
-            verifier=StubVerifier(0),
-            model=StubModel(),
-            config=OrchestratorConfig(step_limit=10),
-        )
-        report = orch.run("test legacy context fallback")
-        self.assertEqual(report["status"], "resolved")
-        self.assertIsNotNone(report["scratchpad"])
 
 
 if __name__ == "__main__":

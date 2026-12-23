@@ -1,17 +1,16 @@
 """Comprehensive unit and integration tests for Track C verification subsystem."""
 
-import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
-from src.common.types import (
+from ai_harness.common.types import (
     FailureClassification,
     VerificationReport,
     VerificationStatus,
 )
-from src.verification.verifier import VerificationEngine
+from ai_harness.verification.verifier import VerificationEngine
 
 
 class TestVerificationEngine(unittest.TestCase):
@@ -311,8 +310,8 @@ class TestVerificationEngine(unittest.TestCase):
 
 
     def test_adapt_verification_report(self):
-        from src.verification.verifier import adapt_verification_report
-        from src.common.types import VerificationResult, VerificationReport, VerificationStatus, FailureClassification
+        from ai_harness.verification.verifier import adapt_verification_report
+        from ai_harness.common.types import VerificationReport, VerificationStatus, FailureClassification
         
         # Test passing report
         pass_report = VerificationReport(

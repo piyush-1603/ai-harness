@@ -1,19 +1,18 @@
 import pytest
 
-from src.context.expansion import FailureAwareExpander, ExpansionPlan
-from src.context.policy import PressureLevel, ContextProfile, RepositoryScope
-from src.context.scanner import RepositoryIndex, FileSymbols
-from src.context.config import ContextConfig
-from src.context.builder import ContextBuilder
-from src.context.bundle import ContextBundle
-from src.memory.models import TaskState, Failure, Attempt, Observation, Phase
+from ai_harness.context.expansion import FailureAwareExpander
+from ai_harness.context.policy import PressureLevel, RepositoryScope
+from ai_harness.context.scanner import RepositoryIndex, FileSymbols
+from ai_harness.context.config import ContextConfig
+from ai_harness.context.builder import ContextBuilder
+from ai_harness.memory.models import TaskState, Failure, Attempt
 
 
 @pytest.fixture
 def repo_index() -> RepositoryIndex:
     # src/routes.py -> src/auth.py -> src/token.py -> src/crypto.py
     # src/profile.py is unrelated
-    from src.context.symbols import SymbolRecord
+    from ai_harness.context.symbols import SymbolRecord
     dummy = SymbolRecord(name="dummy", kind="function", file="dummy.py")
     
     fs_routes = FileSymbols(path="src/routes.py", language="python", local_imports=["src/auth.py"], symbols=[dummy])
@@ -150,7 +149,7 @@ def test_builder_local_imports_integration(base_state: TaskState, repo_index: Re
 
 
 def test_budget_integration(base_state: TaskState, repo_index: RepositoryIndex):
-    from src.context.budget import estimate_tokens, DEFAULT_CHARS_PER_TOKEN
+    from ai_harness.context.budget import estimate_tokens, DEFAULT_CHARS_PER_TOKEN
     # Provide very small budget to ensure B5.1 packer still truncates expanded files if needed
     base_state.failures = [Failure(error_signature="E", summary="E", action="A", files=["src/auth.py"])]
     config = ContextConfig(include_symbols=True, pressure_level="HIGH")

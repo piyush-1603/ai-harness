@@ -14,18 +14,18 @@ import subprocess
 
 import pytest
 
-from src.common.types import (
+from ai_harness.common.types import (
     FailureClassification,
     TaskSpec,
     VerificationReport,
     VerificationStatus,
 )
-from src.memory.manager import MemoryManager
-from src.orchestrator.model_adapter import ModelAdapter, ModelAPIError, ModelCompletion
-from src.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
-from src.orchestrator.recovery import RecoveryDecision, RecoveryManager
-from src.tools.registry import ToolEngine
-from src.verification.verifier import VerificationEngine
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.orchestrator.model_adapter import ModelAdapter, ModelAPIError, ModelCompletion
+from ai_harness.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
+from ai_harness.orchestrator.recovery import RecoveryDecision, RecoveryManager
+from ai_harness.tools.registry import ToolEngine
+from ai_harness.verification.verifier import VerificationEngine
 
 
 def _init_git_repo(ws: Path) -> None:
@@ -425,7 +425,7 @@ def test_recovery_manager_treats_429_in_test_output_as_ordinary_failure() -> Non
 def test_cli_exit_code_non_zero_on_rate_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Proves that a rate-limited orchestration run exits non-zero (code 1) through the CLI path."""
     import sys
-    from src.main import main
+    from ai_harness.main import main
 
     _init_git_repo(tmp_path)
     monkeypatch.setattr(sys, "argv", ["main.py", "--issue", "Fix issue", "--workspace", str(tmp_path)])
@@ -434,7 +434,7 @@ def test_cli_exit_code_non_zero_on_rate_limit(tmp_path: Path, monkeypatch: pytes
         def decide(self, prompt: str):
             raise ModelAPIError("Rate limit exceeded (HTTP 429)", status_code=429)
 
-    monkeypatch.setattr("src.main.ModelAdapter", RateLimitedAdapter)
+    monkeypatch.setattr("ai_harness.main.ModelAdapter", RateLimitedAdapter)
 
     with pytest.raises(SystemExit) as exc_info:
         main()

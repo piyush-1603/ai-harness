@@ -17,15 +17,14 @@ import os
 from pathlib import Path
 import pytest
 
-from src.memory.manager import MemoryManager
-from src.memory.models import (
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.memory.models import (
     Attempt,
     Discovery,
     Failure,
     Observation,
-    TaskState,
 )
-from src.memory.storage import TaskStorage
+from ai_harness.memory.storage import TaskStorage
 
 
 @pytest.fixture

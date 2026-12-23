@@ -1,20 +1,18 @@
-# mini-SWE-agent overview
+# ai-harness overview
 
-- mini-SWE-agent implements an AI software engineering agent that solves github issues and similar programming challenges
-- The idea of this project is to write the simplest, smallest, most readable agent.
-
-The project is structured as
+- ai-harness is an autonomous coding agent. It gives a model tools to work in a repository, then verifies the result independently.
+- Principles: correctness first, evidence over claims, efficiency matters. See `docs/PLAN.md` for the roadmap.
 
 ```bash
-minisweagent/__init__  # Protocols/interfaces for all base classes
-minisweagent/agents  # Agent control flow & loop
-minisweagent/environments  # Executing agent actions
-minisweagent/models  # LM interfaces
-minisweagent/run  # Run scripts that serve as an entry point
+ai_harness/main.py        # CLI entry point
+ai_harness/orchestrator   # Agent loop, model adapter, recovery
+ai_harness/context        # Repository index, context selection and budget
+ai_harness/memory         # Task state and stored tool output
+ai_harness/tools          # Tools, their schemas, Docker sandbox
+ai_harness/verification   # Independent verifier, test command detection
+ai_harness/tui            # Terminal UI
+benchmarks                # Synthetic context benchmarks (no model involved)
 ```
-
-- The project embraces polymorphism: Every individual class should be simple, but we offer alternatives
-- Every use case should start with a run script, that picks one agent, environment, and model class to run
 
 # Style guide
 
@@ -99,11 +97,12 @@ Flag the following style issue as minor:
 
 Use these component names in parentheses for `fix`, `feat`, `enh`, and `ref` commits:
 
-- `models` - Changes to model interfaces (litellm, anthropic, openai, portkey, openrouter)
-- `agents` - Changes to agent classes (default, interactive, multimodal)
-- `env` - Changes to environments (docker, local, singularity, bubblewrap, swerex)
-- `config` - Changes to configuration files or config handling
-- `run` - Changes to run scripts (mini, hello_world)
-- `benchmarks` - Changes to benchmark runners (swebench, inspector)
-- `cli` - Changes to CLI argument handling
+- `models` - Model adapter and reply parsing
+- `agents` - Agent loop, recovery, prompts
+- `context` - Repository index, context selection and budget
+- `memory` - Task state and artifacts
+- `tools` - Tools and sandbox
+- `verification` - Verifier and test detection
+- `cli` - CLI and TUI
+- `benchmarks` - Benchmarks
 - `deps` - Dependency updates

@@ -8,11 +8,11 @@ import tempfile
 import time
 import unittest
 
-from src.common.types import ToolCall, ToolName, ToolResult
-from src.tools.file_ops import edit_file, read_file, resolve_workspace_path, write_file
-from src.tools.registry import ToolEngine
-from src.tools.search import grep_search, list_directory
-from src.tools.shell_ops import git_diff, git_status, run_bash, run_tests
+from ai_harness.common.types import ToolCall, ToolName, ToolResult
+from ai_harness.tools.file_ops import edit_file, read_file, write_file
+from ai_harness.tools.registry import ToolEngine
+from ai_harness.tools.search import grep_search, list_directory
+from ai_harness.tools.shell_ops import git_diff, git_status, run_bash, run_tests
 
 
 class TestFileOps(unittest.TestCase):

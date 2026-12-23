@@ -2,16 +2,10 @@ import asyncio
 import pytest
 from textual.widgets import Static
 
-from src.memory.manager import MemoryManager
-from src.memory.models import Failure, Phase
-from src.tui.app import HarnessTUI
-from src.tui.data import TUIDataProvider
-from src.tui.screens.overview import OverviewScreen
-from src.tui.screens.context import ContextScreen
-from src.tui.screens.memory import MemoryScreen
-from src.tui.screens.repository import RepositoryScreen
-from src.tui.screens.events import EventsScreen
-from src.tui.widgets.navigation import NavigationWidget
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.tui.app import HarnessTUI
+from ai_harness.tui.data import TUIDataProvider
+from ai_harness.tui.widgets.navigation import NavigationWidget
 
 def _run(coro):
     return asyncio.run(coro)

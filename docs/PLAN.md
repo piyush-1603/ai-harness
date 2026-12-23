@@ -28,7 +28,7 @@ Goal: meet the hackathon problem statement (PS) with evidence, not claims.
 
 1. **Trustworthy core** (done): verification, memory, recovery, cost and key safety.
 2. **Smarter agent** (done): message history, native tool calls, planning, loop detection, index refresh, test-command detection.
-3. **Engineering quality**: Docker sandbox, CI, `pyproject.toml`, legacy removal, real or removed GitHub auth, upstream credit.
+3. **Engineering quality** (done): Docker sandbox, CI, `pyproject.toml`, legacy removal, real or removed GitHub auth, upstream credit.
 4. **Evaluation**: SWE-bench subset against mini-SWE-agent on the same model. Needs an API budget.
 5. **Presentation**: results table, architecture diagram, demo recording, README rewrite.
 
@@ -71,3 +71,16 @@ cache them, and only the last message is rebuilt each turn.
 
 Known limit after Part 2: a suite that already fails before the run can never verify. Supply a narrower
 `--test-command` for now; comparing against a baseline test run belongs with Part 4.
+
+## Part 3 implementation
+
+| # | Change | Done when |
+|---|---|---|
+| 1 | Remove `builder_patch.py`, `test_url.py`, `test_parse.py`, the broken `scratch/` submodules and the unused `minisweagent` stub | No stray files at the root |
+| 2 | Remove the fake GitHub authorization with `--repo`, `--github-token` and `--require-auth` | Nothing claims an access check that does not happen |
+| 3 | Remove the legacy orchestrator path (`State`, `_run_legacy`, `PromptBuilder`, `ContextAdapter`) and the unused `git_reset_hard` | One agent loop; one place builds the report |
+| 4 | Rename the package from `src` to `ai_harness`; add `pyproject.toml` with `ai-harness` and `ai-harness-tui` commands | Installs from a wheel and runs outside the repository |
+| 5 | Ruff checks for real errors, and GitHub Actions for lint, tests on Python 3.10-3.14, the wheel and the sandbox | Every CI command passes locally |
+| 6 | Close two workspace holes: search following symlinks out, and tools writing inside `.git` | Regression tests for both |
+| 7 | Optional Docker sandbox (`--sandbox-image`) for agent commands and verification: no network, no credentials, read-only `.git`, limited resources | Escape attempts fail in a real container |
+| 8 | Rewrite the `AGENTS.md` overview for this project; credit mini-SWE-agent in the README | Docs match the code |

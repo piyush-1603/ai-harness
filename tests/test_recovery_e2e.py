@@ -3,7 +3,7 @@
 Proves the actual recovery loop across the real production orchestration path:
 1. Workspace with an intentionally incorrect implementation where test command initially fails.
 2. Production components wired together: TaskSpec, MemoryManager, ContextBuilder,
-   ContextAdapter, ToolEngine, VerificationEngine, RecoveryManager, and Orchestrator.
+   ToolEngine, VerificationEngine, RecoveryManager, and Orchestrator.
 3. Turn 1: Model performs an insufficient edit (logic remains broken).
 4. Turn 2: Model completes -> Verification fails -> RecoveryManager produces RETRY_EDIT.
 5. Turn 3: Model receives failure evidence in prompt and performs corrective edit.
@@ -20,15 +20,13 @@ import json
 from pathlib import Path
 import subprocess
 
-from src.common.types import FailureClassification, TaskSpec, VerificationStatus
-from src.context.builder import ContextBuilder
-from src.context.scanner import RepositoryScanner
-from src.main import ContextAdapter
-from src.memory.manager import MemoryManager
-from src.orchestrator.model_adapter import ModelAdapter
-from src.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
-from src.tools.registry import ToolEngine
-from src.verification.verifier import VerificationEngine
+from ai_harness.common.types import FailureClassification, TaskSpec, VerificationStatus
+from ai_harness.context.scanner import RepositoryScanner
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.orchestrator.model_adapter import ModelAdapter
+from ai_harness.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
+from ai_harness.tools.registry import ToolEngine
+from ai_harness.verification.verifier import VerificationEngine
 
 
 def _init_git_repo(ws: Path) -> None:
@@ -68,11 +66,9 @@ def test_production_path_autonomous_recovery_e2e(tmp_path: Path) -> None:
         workspace_dir=str(ws),
         test_command=test_cmd,
     )
-    repo_index = RepositoryScanner().scan(str(ws))
+    RepositoryScanner().scan(str(ws))
     memory = MemoryManager(base_dir=ws / ".harness")
     memory.initialize_task(task_id=task_spec.issue_id, task=task_spec.issue_description)
-    builder = ContextBuilder(repository_index=repo_index)
-    context = ContextAdapter(memory=memory, builder=builder)
     tool_engine = ToolEngine(workspace_dir=str(ws))
     verifier = VerificationEngine()
 
@@ -106,12 +102,10 @@ def test_production_path_autonomous_recovery_e2e(tmp_path: Path) -> None:
     config = OrchestratorConfig(step_limit=10, max_recoveries=3)
 
     orchestrator = Orchestrator(
-        context=context,
         tool_engine=tool_engine,
         verifier=verifier,
         model_adapter=model_adapter,
         memory_manager=memory,
-        context_builder=builder,
         config=config,
     )
 

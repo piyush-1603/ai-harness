@@ -1,15 +1,13 @@
 import asyncio
 import pytest
 from copy import deepcopy
-from pathlib import Path
 
-from src.memory.manager import MemoryManager
-from src.memory.models import Failure, Observation, Discovery
-from src.context.diagnostics import ContextDiagnosticsEngine
-from src.context.scanner import RepositoryScanner
-from src.tui.data import TUIDataProvider
-from src.tui.app import HarnessTUI
-from textual.widgets import Static
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.memory.models import Failure, Observation
+from ai_harness.context.diagnostics import ContextDiagnosticsEngine
+from ai_harness.context.scanner import RepositoryScanner
+from ai_harness.tui.data import TUIDataProvider
+from ai_harness.tui.app import HarnessTUI
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -115,7 +113,7 @@ def test_provider_refresh_does_not_mutate_events(tmp_path, memory):
 # ── Live data consistency ─────────────────────────────────────────────────────
 
 def test_phase_change_visible_after_refresh(tmp_path, memory):
-    from src.memory.models import Phase
+    from ai_harness.memory.models import Phase
     prov = TUIDataProvider(memory, task_id="m7task")
 
     writer = MemoryManager(base_dir=str(tmp_path))

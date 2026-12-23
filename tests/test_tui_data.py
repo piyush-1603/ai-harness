@@ -1,10 +1,10 @@
 import pytest
 from copy import deepcopy
 
-from src.memory.manager import MemoryManager
-from src.memory.models import Failure, Observation
-from src.context.diagnostics import ContextDiagnosticsEngine
-from src.tui.data import TUIDataProvider
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.memory.models import Failure, Observation
+from ai_harness.context.diagnostics import ContextDiagnosticsEngine
+from ai_harness.tui.data import TUIDataProvider
 
 @pytest.fixture
 def memory(tmp_path):
@@ -63,7 +63,7 @@ def test_missing_repository_returns_empty(provider):
     assert data.files == []
 
 def test_empty_event_history(provider):
-    data = provider.get_events_data()
+    provider.get_events_data()
     provider.memory._events.clear()
     assert provider.get_events_data() == []
 

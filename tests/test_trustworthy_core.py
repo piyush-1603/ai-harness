@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from src.common.types import FailureClassification, TaskSpec, VerificationStatus
-from src.memory.manager import MemoryManager
-from src.orchestrator.model_adapter import ModelAdapter, ModelAPIError
-from src.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
-from src.tools.registry import ToolEngine
-from src.verification.verifier import VerificationEngine
+from ai_harness.common.types import FailureClassification, TaskSpec, VerificationStatus
+from ai_harness.memory.manager import MemoryManager
+from ai_harness.orchestrator.model_adapter import ModelAdapter, ModelAPIError
+from ai_harness.orchestrator.orchestrator import Orchestrator, OrchestratorConfig
+from ai_harness.tools.registry import ToolEngine
+from ai_harness.verification.verifier import VerificationEngine
 
 TEST_COMMAND = "python3 -B test_calc.py"
 DONE = json.dumps({"action": "complete", "message": "done"})
