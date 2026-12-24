@@ -8,6 +8,7 @@ from textual.containers import Vertical, Horizontal
 from ai_harness.tui.widgets.lifecycle import LifecycleWidget
 from ai_harness.tui.widgets.navigation import NavigationWidget
 from ai_harness.tui.data import TUIDataProvider
+from ai_harness.tui.text import escape, fit, styled
 
 class OverviewScreen(Screen):
     """The main overview screen."""
@@ -38,49 +39,46 @@ class OverviewScreen(Screen):
                 display_status = data.status
 
             self.query_one("#task-status", Static).update(display_status)
-            self.query_one("#task-title", Static).update(data.task)
+            self.query_one("#task-title", Static).update(styled(escape(data.task)))
 
             subtitle = f"Recovering from {data.active_failure}\n" if data.active_failure else f"Phase: {data.phase}\n"
-            self.query_one("#task-subtitle", Static).update(subtitle)
+            self.query_one("#task-subtitle", Static).update(styled(escape(subtitle)))
 
             lc = self.query_one(LifecycleWidget)
             lc.active_phase = data.phase
-            lc.task_status = data.status
+            lc.task_status = "UNVERIFIED" if data.status == "DONE" and not data.verified else data.status
             lc.refresh(layout=True)
 
             pressure_color = "#e63946" if data.pressure_level in ("HIGH", "CRITICAL") else "#52b788"
             ctx_summary = f"[b {pressure_color}]{data.pressure_level}[/] [#6c757d]pressure · {data.repository_scope} scope · {data.context_tokens / 1000:.1f}k / {data.context_limit / 1000:.1f}k tokens[/]\n"
-            self.query_one("#context-summary", Static).update(ctx_summary)
+            self.query_one("#context-summary", Static).update(styled(ctx_summary))
 
             if data.active_failure:
-                fail_summary = f"{data.active_failure:<80}[#e63946]×{data.active_failure_count}[/]\n"
+                fail_summary = f"{fit(data.active_failure, 80, pad=True)}[#e63946]×{data.active_failure_count}[/]\n"
             else:
                 fail_summary = "No active failure\n"
-            self.query_one("#failure-summary", Static).update(fail_summary)
+            self.query_one("#failure-summary", Static).update(styled(fail_summary))
 
             if data.relevant_files:
                 files_lines = []
                 for f in data.relevant_files:
                     color = "#52b788" if f.status == "touched" else "#4ea8de"
-                    files_lines.append(f"{f.path:<80}[{color}]{f.status}[/]")
-                self.query_one("#relevant-files", Static).update("\n".join(files_lines) + "\n")
+                    files_lines.append(f"{fit(f.path, 80, pad=True)}[{color}]{f.status}[/]")
+                self.query_one("#relevant-files", Static).update(styled("\n".join(files_lines) + "\n"))
             else:
                 self.query_one("#relevant-files", Static).update("No relevant files\n")
 
             if data.recent_activity:
-                DESC_MAX = 96 - 8 - 2 - 10 - 1
+                DESC_MAX = 96 - 8 - 2 - 22 - 1
                 act_lines = []
                 for act in data.recent_activity:
                     color = "#4ea8de"
-                    if "fail" in act.label.lower() or "error" in act.label.lower():
+                    if "fail" in act.label.lower() or ("error" in act.label.lower() and "(0 errors)" not in act.description):
                         color = "#e63946"
                     elif "recover" in act.label.lower():
                         color = "#ffb703"
-                    desc = act.description or ""
-                    if len(desc) > DESC_MAX:
-                        desc = desc[:DESC_MAX - 1] + "…"
-                    act_lines.append(f"[#6c757d]{act.timestamp}[/]  [{color}]{act.label:<10}[/] [#6c757d]{desc}[/]")
-                self.query_one("#recent-activity", Static).update("\n".join(act_lines) + "\n")
+                    act_lines.append(f"[#6c757d]{act.timestamp}[/]  [{color}]{fit(act.label, 22, pad=True)}[/] [#6c757d]{fit(act.description, DESC_MAX)}[/]")
+                self.query_one("#recent-activity", Static).update(styled("\n".join(act_lines) + "\n"))
             else:
                 self.query_one("#recent-activity", Static).update("No recent activity\n")
 

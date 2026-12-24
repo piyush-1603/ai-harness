@@ -7,6 +7,7 @@ from textual.containers import Vertical, Horizontal
 
 from ai_harness.tui.widgets.navigation import NavigationWidget
 from ai_harness.tui.data import TUIDataProvider
+from ai_harness.tui.text import escape, styled
 from ai_harness.tui.models import ContextCandidateData
 
 _PRIORITY_COLOR = {
@@ -99,9 +100,9 @@ class ContextScreen(Screen):
                     marker = "›" if i == self._selected_idx else " "
                     col = _priority_color(c.priority)
                     sel_marker = "" if c.selected else " [#6c757d](skip)[/]"
-                    title = c.category[:28]
-                    lines.append(f"{marker} {title:<28} [{col}]{c.priority:>10}[/]{sel_marker}  {c.estimated_tokens} tok")
-                self.query_one("#candidate-list", Static).update("\n".join(lines))
+                    title = c.category[:22]
+                    lines.append(f"{marker} {title:<22} [{col}]{c.priority:>10}[/]{sel_marker}  {c.estimated_tokens} tok")
+                self.query_one("#candidate-list", Static).update(styled("\n".join(lines)))
 
                 detail_lines = []
                 c = candidates[self._selected_idx]
@@ -116,7 +117,7 @@ class ContextScreen(Screen):
                 if c.reasons:
                     detail_lines.append("[#ffffff b]Reasons[/]\n")
                     for r in c.reasons:
-                        detail_lines.append(f"• [#6c757d]{r}[/]\n")
+                        detail_lines.append(f"• [#6c757d]{escape(r)}[/]\n")
                     detail_lines.append("\n")
 
                 detail_lines.append(f"[#ffffff b]Decision[/]\n[{decision_color}]{c.decision}[/]\n\n")
@@ -125,8 +126,8 @@ class ContextScreen(Screen):
                 if c.files:
                     detail_lines.append("[#ffffff b]Files[/]\n")
                     for f in c.files[:5]:
-                        detail_lines.append(f"  [#6c757d]{f}[/]\n")
-                self.query_one("#candidate-detail", Static).update("".join(detail_lines))
+                        detail_lines.append(f"  [#6c757d]{escape(f)}[/]\n")
+                self.query_one("#candidate-detail", Static).update(styled("".join(detail_lines)))
 
             self.query_one(NavigationWidget).refresh(layout=True)
         except Exception:

@@ -1,6 +1,7 @@
 import argparse
 import os
 import sys
+import uuid
 
 from ai_harness.common.types import TaskSpec
 from ai_harness.memory.manager import MemoryManager
@@ -10,7 +11,7 @@ from ai_harness.tools.file_ops import truncate_output
 from ai_harness.tools.registry import ToolEngine
 from ai_harness.tools.sandbox import DockerSandbox
 from ai_harness.verification.detect import detect_test_command
-from ai_harness.verification.verifier import VerificationEngine
+from ai_harness.verification.verifier import VerificationEngine, require_git_repository
 
 
 def main():
@@ -19,13 +20,13 @@ def main():
     parser.add_argument(
         "--max-attempts",
         type=int,
-        default=int(os.environ.get("HARNESS_MAX_STEPS", "30")),
+        default=int(os.environ.get("HARNESS_MAX_STEPS") or 30),
         help="Maximum number of steps before escalating.",
     )
     parser.add_argument(
         "--workspace",
         type=str,
-        default=os.environ.get("HARNESS_WORKSPACE_DIR", "."),
+        default=os.environ.get("HARNESS_WORKSPACE_DIR") or ".",
         help="Workspace root directory to scan.",
     )
     parser.add_argument(
@@ -39,19 +40,24 @@ def main():
 
     args = parser.parse_args()
 
-    workspace_dir = os.environ.get("HARNESS_WORKSPACE_DIR") or args.workspace or "."
-    max_steps = int(os.environ.get("HARNESS_MAX_STEPS") or args.max_attempts or 30)
-    test_command = args.test_command or os.environ.get("HARNESS_TEST_COMMAND")
+    workspace_dir = args.workspace
+    test_command = args.test_command
 
     # --- Core Subsystems Initialization ---
     sandbox = DockerSandbox.from_env(args.sandbox_image)
-    if sandbox:
-        sandbox.check(workspace_dir)
-    elif not test_command and (test_command := detect_test_command(workspace_dir)):
+    try:
+        require_git_repository(workspace_dir)
+        if sandbox:
+            sandbox.check(workspace_dir)
+    except RuntimeError as e:
+        sys.exit(f"Error: {e}")
+    if not args.mock and not os.environ.get("AI_API_KEY"):
+        sys.exit("Error: AI_API_KEY is not set. For a local Ollama model, any value works.")
+    if not sandbox and not test_command and (test_command := detect_test_command(workspace_dir)):
         print(f"Detected test command: {test_command}")
 
     task_spec = TaskSpec(
-        issue_id="task-1",
+        issue_id=f"cli-{uuid.uuid4().hex[:8]}",
         issue_description=args.issue,
         workspace_dir=workspace_dir,
         test_command=test_command,
@@ -75,7 +81,7 @@ def main():
     else:
         model_adapter = ModelAdapter()
 
-    config = OrchestratorConfig(step_limit=max_steps)
+    config = OrchestratorConfig(step_limit=args.max_attempts)
     orchestrator = Orchestrator(
         tool_engine=tool_engine,
         verifier=verifier,
@@ -85,6 +91,7 @@ def main():
     )
 
     print(f"Starting orchestration for issue: {args.issue}")
+    print(f"Watch it from another terminal: ai-harness-tui --task {task_spec.issue_id}", flush=True)
 
     report = orchestrator.run(task_spec)
 
@@ -131,16 +138,6 @@ def main():
 
     if report.get("last_error"):
         print(f"Last Error: {report['last_error']}")
-
-    if "telemetry" in report:
-        print("\n--- Telemetry Report ---")
-        tel = report["telemetry"]
-        print(f"Total Model Calls: {tel.total_model_calls}")
-        print(f"Total Tool Calls:  {tel.total_tool_calls}")
-        print(f"Prompt Tokens:     {tel.prompt_tokens}")
-        print(f"Completion Tokens: {tel.completion_tokens}")
-        print(f"Files Modified:    {len(tel.files_modified)}")
-        print(f"Time Elapsed:      {tel.total_wall_time_sec:.2f}s")
 
     telemetry = report.get("telemetry")
     if telemetry and hasattr(telemetry, "to_table"):

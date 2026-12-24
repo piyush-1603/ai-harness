@@ -2,6 +2,33 @@
 
 A Python coding-agent harness with a Textual terminal UI, a model-tool interaction loop, independent workspace verification, and structured failure recovery. Use the TUI to submit tasks against an external repository, or run the CLI and monitor its saved task state.
 
+![The terminal UI after a local 7B model fixed a bug and the harness verified it](docs/images/overview.svg)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Task([Task]) --> Loop
+    subgraph Harness
+        Loop[Agent loop] --> Context[Context<br/>repo index, memory, token budget]
+        Context --> Model[Model adapter<br/>native tool calls, retries, cost limit]
+        Model -->|one tool call| Tools[Tools<br/>read, edit, search, shell, tests]
+        Tools -->|result| Loop
+        Model -->|complete| Verifier[Independent verifier<br/>diff, syntax, protected tests, test run]
+        Verifier -->|failure evidence| Recovery[Recovery] --> Loop
+    end
+    Tools -.->|optional| Docker[(Docker sandbox)]
+    Verifier -.->|optional| Docker
+    Verifier -->|pass| Done([Verified change])
+```
+
+What sets it apart from a plain agent loop:
+
+- **It does not trust the model.** Work counts only if it changed something during the run, left existing tests alone and passes the test command.
+- **It is fair about old problems.** Tests that failed before the run are not blamed on the agent, and new failures are reported as regressions.
+- **It contains the agent.** Commands can run in a container with no network, no credentials and a read-only `.git`.
+- **It knows when to stop.** Loops, step limits and cost limits end a run, after checking whether the work is already correct.
+
 ---
 
 ## Prerequisites
@@ -100,11 +127,11 @@ In another terminal, change to the **same `ai-harness` directory** and run:
 
 ```bash
 .venv/bin/ai-harness-tui \
-  --task task-1 \
+  --task cli-1234abcd \
   --workspace "/absolute/path/to/target-repo"
 ```
 
-CLI runs use `task-1`. The monitor reads `.harness/` relative to the launch directory, has no coding prompt, and does not start an agent. Start the CLI first so the task exists. An interactive task can also be monitored by passing its `interactive-...` ID. Use the same target workspace in both terminals.
+Each CLI run prints its own task ID and the matching monitor command. The monitor reads `.harness/` relative to the launch directory, has no coding prompt, and does not start an agent. Start the CLI first so the task exists. An interactive task can also be monitored by passing its `interactive-...` ID. Use the same target workspace in both terminals.
 
 ---
 
@@ -115,13 +142,15 @@ CLI runs use `task-1`. The monitor reads `.harness/` relative to the launch dire
 | `AI_API_KEY` | Unset | Required for real model calls; not needed for demo or monitoring. |
 | `AI_MODEL` | `gpt-4o-mini` | Adapter default. Set a model ID supported by the configured provider and key. |
 | `AI_BASE_URL` | `https://api.openai.com/v1` | Base URL for compatible chat completions; `/chat/completions` is appended. |
-| `HARNESS_WORKSPACE_DIR` | `.` | CLI workspace; when nonempty it overrides CLI `--workspace`. TUI uses `--workspace` directly. |
+| `HARNESS_WORKSPACE_DIR` | `.` | CLI workspace when `--workspace` is not given. TUI uses `--workspace` directly. |
 | `HARNESS_TEST_COMMAND` | Detected | Verification command for CLI and interactive TUI. CLI `--test-command` takes precedence when nonempty. If neither is set, the harness looks for a pytest, npm, cargo, go or make test setup whose runner is installed. |
 | `HARNESS_TEST_TIMEOUT` | `300` | Timeout in seconds for the test command, in both the `run_tests` tool and the verifier. |
 | `HARNESS_NATIVE_TOOLS` | `1` | Set to `0` for models or providers without native tool calling; the model then replies in plain JSON. |
 | `HARNESS_SANDBOX_IMAGE` | Unset | Docker image for running commands and tests. Same as CLI `--sandbox-image`; also used by the TUI. |
 | `HARNESS_SANDBOX_NETWORK` | `none` | Docker network for sandboxed commands. |
-| `HARNESS_MAX_STEPS` | `30` | CLI step limit; when nonempty it overrides `--max-attempts`. Interactive TUI currently uses a fixed 30-step limit. |
+| `HARNESS_MAX_STEPS` | `30` | Step limit for the CLI, when `--max-attempts` is not given, and for the TUI. |
+| `HARNESS_MODEL_TIMEOUT` | `180` | Seconds to wait for one model reply. Raise it for slow local models. |
+| `HARNESS_BASELINE_TESTS` | `1` | Runs the tests once before the agent starts, so tests that already failed are not blamed on it. Set to `0` for very slow suites. |
 | `HARNESS_MAX_RECOVERIES` | `5` | Maximum verification recovery cycles in either execution mode. |
 | `HARNESS_TOOL_TIMEOUT` | `60` | CLI tool engine default timeout in seconds. Interactive TUI uses the tool engine default of 60 seconds. Test runs use `HARNESS_TEST_TIMEOUT`. |
 | `HARNESS_CONTEXT_MAX_TOKENS` | `24000` | Estimated context budget in CLI and TUI. Invalid or nonpositive values fall back to the default. |
@@ -130,7 +159,7 @@ CLI runs use `task-1`. The monitor reads `.harness/` relative to the launch dire
 | `HARNESS_MAX_RETRIES` | `4` | Retries for rate limits, server errors and connection failures, with increasing delays. |
 | `HARNESS_ALLOW_TEST_EDITS` | Unset | Set to `1` for tasks that must change existing tests. |
 
-Unset `HARNESS_WORKSPACE_DIR` and `HARNESS_MAX_STEPS` if you want the corresponding CLI flags to control those values.
+Command-line flags take precedence over environment variables.
 
 The TUI context counter estimates tokens as roughly one token per four characters. It measures the selected context, not total API usage. Earlier tool results fill whatever budget remains. Instructions and the latest tool result are always included, so the full request can exceed this budget. For example, set `export HARNESS_CONTEXT_MAX_TOKENS=8000` before launching to lower the context cap; this only trims context when it exceeds the cap.
 
@@ -163,6 +192,14 @@ make test
 ```
 Or run `.venv/bin/python -m pytest -q`. The suite includes deterministic model tests and headless Textual interaction tests; a live provider key is not required. `tests/test_sandbox.py` runs real containers and is skipped without Docker and the `python:3.12-slim` image. `make lint` runs the linter. It does not establish that your provider credentials work.
 
+### Evaluate with a real model
+
+```bash
+.venv/bin/python -m benchmarks.live_eval --sandbox-image python:3.12-slim
+```
+
+This runs five small bug-fixing tasks and grades them with hidden tests the agent never sees. It also counts false success claims: runs the harness called verified that the hidden tests reject. The verifier is only as strong as the project's own tests, so these can happen. Results from a local model are in `benchmarks/results/`. The tasks are tiny and written for this project, so treat the score as a smoke test rather than a benchmark.
+
 For focused interactive TUI checks:
 
 ```bash
@@ -191,7 +228,7 @@ The CLI entrypoint (`python -m ai_harness.main`) uses the following exit codes. 
   3. Workspace changes made during the run, including new untracked files. Edits that existed before the run are not counted.
   4. Valid Python syntax across modified files.
   5. Existing test files, `conftest.py` and `pytest.ini` are unchanged (see `HARNESS_ALLOW_TEST_EDITS`).
-  6. A test command is configured or detected, and exits with code `0`. Without one, the result is `UNTESTED` and the exit code is `1`.
+  6. A test command is configured or detected, and exits with code `0`. If pytest tests already failed before the run, it is enough to fix at least one and break none; the report names those that still fail. Without a test command, the result is `UNTESTED` and the exit code is `1`.
 - **`1` (Failure / Non-Zero)**: Any unverified outcome, including:
   - Verification failure (failing tests, syntax errors, regressions).
   - Step limit exhausted without resolution (`blocked_step_cap`).
@@ -255,7 +292,7 @@ Cost: $0.00
 
 - **`No module named textual`**: Install `requirements.txt` with `.venv/bin/python -m pip install -r requirements.txt`, then launch with that same interpreter. Changing directories does not switch an activated virtual environment.
 - **Navigation keys appear in the prompt**: Press `Esc`, then the shortcut. Use `Tab` to return to input.
-- **Could not load `task-1`**: Run the CLI first and launch the monitor from the same directory so both use the same `.harness/` storage.
+- **Could not load a task**: Use the ID the CLI printed, run the CLI first and launch the monitor from the same directory so both use the same `.harness/` storage.
 - **Missing key, HTTP 401/403, or HTTP 404**: Check the exported key, provider base URL, and model ID in the launching terminal. A 404 can indicate a wrong endpoint or unavailable model. A rendered TUI and a return to READY do not prove model access worked.
 - **Missing test dependencies**: Install the target project's dependencies in its environment and use that environment's interpreter in `HARNESS_TEST_COMMAND`.
 - **`NO_CHANGES`**: The verifier requires a changed workspace. Inspect the result rather than treating the READY label as success.

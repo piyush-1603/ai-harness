@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from ai_harness.common.types import TaskSpec, ToolName
+from ai_harness.common.types import TaskSpec, ToolCall, ToolName
 from ai_harness.context.scanner import RepositoryScanner
 from ai_harness.memory.manager import MemoryManager
 from ai_harness.orchestrator.model_adapter import ModelAdapter, ModelAPIError, ModelParseError
@@ -255,3 +255,39 @@ def test_pointless_and_forbidden_edits_are_refused_immediately(ws: Path, provide
     assert "protected" in results[1] and "protected" in results[2] and "Successfully" in results[3]
     assert (ws / "test_calc.py").read_text() == tests and not (ws / "conftest.py").exists()
     assert report["verified"] and report["recovery_attempts"] == 0
+
+
+def test_edits_that_break_python_syntax_are_refused_with_the_result_shown(tmp_path: Path):
+    engine, file = ToolEngine(workspace_dir=str(tmp_path)), tmp_path / "stats.py"
+    file.write_text("def mean(v):\n    return sum(v) / len(v)\n")
+    broken = engine.edit_file("stats.py", "return sum(v) / len(v)", "if not v:\nreturn 0.0")
+    assert not broken.success and "leading spaces" in broken.error and "3: return 0.0" in broken.error
+    assert file.read_text() == "def mean(v):\n    return sum(v) / len(v)\n"
+    fixed = engine.edit_file("stats.py", "    return sum(v)", "    if not v:\n        return 0.0\n    return sum(v)")
+    assert fixed.success and "2:     if not v:" in fixed.output
+    assert "To add code" in engine.execute(ToolCall(ToolName.EDIT_FILE, {"path": "stats.py", "search_block": "", "replace_block": "x"}, "c")).error
+    file.write_text("def f(:\n    pass\n")
+    assert engine.edit_file("stats.py", "pass", "return 1").success
+
+
+def test_edits_change_nothing_else_about_a_file(tmp_path: Path):
+    engine = ToolEngine(workspace_dir=str(tmp_path))
+    script, windows, latin = tmp_path / "run.sh", tmp_path / "w.txt", tmp_path / "l.txt"
+    script.write_text("echo a\n")
+    script.chmod(0o755)
+    windows.write_bytes(b"one\r\ntwo\r\nthree\r\n")
+    latin.write_bytes(b"caf\xe9 one")
+    assert engine.edit_file("run.sh", "a", "b").success and script.stat().st_mode & 0o777 == 0o755
+    assert engine.edit_file("w.txt", "one\ntwo", "1\n2").success and windows.read_bytes() == b"1\r\n2\r\nthree\r\n"
+    assert not engine.edit_file("l.txt", "one", "1").success and latin.read_bytes() == b"caf\xe9 one"
+
+
+def test_dropped_block_indentation_is_restored_only_when_needed(tmp_path: Path):
+    engine, file = ToolEngine(workspace_dir=str(tmp_path)), tmp_path / "stats.py"
+    file.write_text("def mean(v):\n    return sum(v) / len(v)\n")
+    result = engine.edit_file("stats.py", "return sum(v) / len(v)", "if not v:\n    return 0.0\n\nreturn sum(v) / len(v)")
+    assert result.success and "indentation was added" in result.output
+    assert file.read_text() == "def mean(v):\n    if not v:\n        return 0.0\n\n    return sum(v) / len(v)\n"
+    result = engine.edit_file("stats.py", "return 0.0", "x = 0.0\n        return x")
+    assert result.success and "indentation" not in result.output
+    assert "        x = 0.0\n        return x\n" in file.read_text()

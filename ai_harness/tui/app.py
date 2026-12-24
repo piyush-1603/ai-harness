@@ -26,7 +26,7 @@ from ai_harness.orchestrator.orchestrator import Orchestrator, OrchestratorConfi
 from ai_harness.tools.registry import ToolEngine
 from ai_harness.tools.sandbox import DockerSandbox
 from ai_harness.verification.detect import detect_test_command
-from ai_harness.verification.verifier import VerificationEngine
+from ai_harness.verification.verifier import VerificationEngine, require_git_repository
 from ai_harness.orchestrator.model_adapter import ModelAdapter
 from ai_harness.common.types import TaskSpec
 
@@ -58,6 +58,8 @@ class HarnessTUI(App):
     """AI Harness Terminal UI."""
 
     CSS_PATH = "styles.tcss"
+    # Focusing the prompt on every screen would turn the next navigation key into typed text.
+    AUTO_FOCUS = None
 
     BINDINGS = [
         ("1", "switch_screen('overview')", "Overview"),
@@ -93,6 +95,8 @@ class HarnessTUI(App):
         self.install_screen(EventsScreen(self.provider), "events")
 
         self.push_screen("overview")
+        if self.interactive:
+            self.call_after_refresh(self._focus_prompt)
 
         if self.live and self.provider:
             self.set_interval(_REFRESH_INTERVAL, self._poll_refresh)
@@ -154,6 +158,7 @@ class HarnessTUI(App):
     def run_orchestrator(self, prompt: str) -> None:
         try:
             task_id = f"interactive-{uuid.uuid4().hex[:8]}"
+            require_git_repository(self.workspace)
             sandbox = DockerSandbox.from_env()
             if sandbox:
                 sandbox.check(self.workspace)
@@ -173,9 +178,14 @@ class HarnessTUI(App):
                 verifier=VerificationEngine(sandbox=sandbox),
                 model_adapter=ModelAdapter(),
                 memory_manager=memory,
-                config=OrchestratorConfig(step_limit=30),
+                config=OrchestratorConfig(step_limit=int(os.environ.get("HARNESS_MAX_STEPS") or 30)),
             )
-            orch.run(task_spec)
+            report = orch.run(task_spec)
+            verified = report["verified"]
+            detail = "Changes verified." if verified else report["last_error"] or report["verification_status"] or report["status"]
+            self.call_from_thread(
+                self.notify, detail, title="Verified" if verified else "Not verified", severity="information" if verified else "warning", timeout=15, markup=False
+            )
         finally:
             self.call_from_thread(self._on_task_finished)
 
@@ -192,13 +202,16 @@ class HarnessTUI(App):
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
         if event.worker.name == "run_orchestrator" and event.state == WorkerState.ERROR:
-            self.notify(str(event.worker.error), title="Task failed", severity="error")
+            self.notify(str(event.worker.error), title="Task failed", severity="error", timeout=15, markup=False)
 
     async def _on_task_finished(self) -> None:
         self._set_busy(False)
         if self.provider:
             self.provider.refresh()
         await self._refresh_active_screen()
+        self._focus_prompt()
+
+    def _focus_prompt(self) -> None:
         for inp in self.screen.query("#prompt-input"):
             inp.focus()
 

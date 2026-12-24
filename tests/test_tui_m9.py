@@ -196,6 +196,7 @@ def test_worker_repeated_prompts_without_credentials(tmp_path):
     workspace = tmp_path / "external"
     workspace.mkdir()
     (workspace / "external_module.py").write_text("value = 1\n")
+    subprocess.run(["git", "init"], cwd=workspace, check=True, capture_output=True)
     env = dict(os.environ, AI_API_KEY="", PYTHONPATH=str(Path(__file__).resolve().parents[1]))
     result = subprocess.run(
         [sys.executable, "-c", "from tests.test_tui_m9 import _check_real_worker; "

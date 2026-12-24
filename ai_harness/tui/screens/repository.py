@@ -8,6 +8,7 @@ from textual.containers import Vertical, Horizontal
 
 from ai_harness.tui.widgets.navigation import NavigationWidget
 from ai_harness.tui.data import TUIDataProvider
+from ai_harness.tui.text import escape, fit, styled
 from ai_harness.tui.models import RepositoryFileData
 
 class RepositoryScreen(Screen):
@@ -52,7 +53,7 @@ class RepositoryScreen(Screen):
 
                 for dir_prefix, files in sorted(dir_groups.items()):
                     if dir_prefix:
-                        node = tree.root.add(dir_prefix, data=None)
+                        node = tree.root.add(escape(dir_prefix), data=None)
                         node.expand()
                     else:
                         node = tree.root
@@ -65,7 +66,7 @@ class RepositoryScreen(Screen):
                             status = " [#4ea8de]relevant[/]"
                         else:
                             status = ""
-                        node.add_leaf(f"{filename:<30}{status}", data=f.path)
+                        node.add_leaf(f"{fit(filename, 30, pad=True)}{status}", data=f.path)
             except Exception:
                 pass
 
@@ -88,8 +89,8 @@ class RepositoryScreen(Screen):
 
     def _update_detail_pane(self, selected: RepositoryFileData) -> None:
         try:
-            self.query_one("#detail-path", Static).update(f"{selected.path}\n")
-            self.query_one("#detail-role", Static).update(f"{selected.role.upper()} · Python\n")
+            self.query_one("#detail-path", Static).update(styled(f"{escape(selected.path)}\n"))
+            self.query_one("#detail-role", Static).update(f"{selected.role.upper()}\n")
 
             touched_col = "#52b788" if selected.touched else "#6c757d"
             self.query_one("#detail-touched", Static).update(f"[{touched_col}]{'yes' if selected.touched else 'no'}[/]\n")
@@ -100,22 +101,22 @@ class RepositoryScreen(Screen):
             if selected.symbols:
                 sym_lines = ["Symbols"]
                 for sym in selected.symbols[:10]:
-                    sym_lines.append(f"  [#6c757d]{sym}[/]")
+                    sym_lines.append(f"  [#6c757d]{escape(sym)}[/]")
                 if len(selected.symbols) > 10:
                     sym_lines.append(f"  [#6c757d]… {len(selected.symbols) - 10} more[/]")
                 sym_lines.append("")
-                self.query_one("#detail-symbols", Static).update("\n".join(sym_lines))
+                self.query_one("#detail-symbols", Static).update(styled("\n".join(sym_lines)))
             else:
                 self.query_one("#detail-symbols", Static).update("")
 
             if selected.imports:
                 imp_lines = ["Imports"]
                 for imp in selected.imports[:8]:
-                    imp_lines.append(f"  [#6c757d]{imp}[/]")
+                    imp_lines.append(f"  [#6c757d]{escape(imp)}[/]")
                 if len(selected.imports) > 8:
                     imp_lines.append(f"  [#6c757d]… {len(selected.imports) - 8} more[/]")
                 imp_lines.append("")
-                self.query_one("#detail-imports", Static).update("\n".join(imp_lines))
+                self.query_one("#detail-imports", Static).update(styled("\n".join(imp_lines)))
             else:
                 self.query_one("#detail-imports", Static).update("")
         except Exception:

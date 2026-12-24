@@ -85,7 +85,7 @@ class ModelAdapter:
         api_key: Optional[str] = None,
         model: Optional[str] = None,
         base_url: Optional[str] = None,
-        timeout: float = 60.0,
+        timeout: Optional[float] = None,
         mock_mode: bool = False,
         mock_responses: Optional[List[str]] = None,
         max_retries: Optional[int] = None,
@@ -97,7 +97,7 @@ class ModelAdapter:
         self.mock_mode = bool(mock_mode)
         self._mock_responses = list(mock_responses or [])
         self._mock_index = 0
-        self.timeout = float(timeout)
+        self.timeout = float(timeout or os.environ.get("HARNESS_MODEL_TIMEOUT") or 180)
 
         if not self.mock_mode:
             self.api_key = api_key or os.environ.get("AI_API_KEY")
