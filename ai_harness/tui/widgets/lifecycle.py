@@ -11,6 +11,9 @@ class LifecycleWidget(Static):
         if self.task_status == "DONE":
             return "[b #52b788]● TASK COMPLETED[/]"
 
+        if self.task_status == "UNVERIFIED":
+            return "[b #ffb703]● FINISHED, NOT VERIFIED[/]"
+
         phases = ["PLAN", "EXECUTE", "VERIFY", "RECOVER"]
         result = []
 

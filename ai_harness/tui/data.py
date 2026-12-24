@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Optional
 
 from ai_harness.memory.manager import MemoryManager
@@ -10,6 +11,13 @@ from ai_harness.tui.models import (
     RepositoryData, RepositoryFileData,
     EventItemData
 )
+
+def _local_time(timestamp: str) -> str:
+    """Stored times are UTC; people expect their own clock."""
+    if "T" not in timestamp:
+        return timestamp
+    return datetime.fromisoformat(timestamp.replace("Z", "+00:00")).astimezone().strftime("%H:%M:%S")
+
 
 class TUIDataProvider:
     def __init__(
@@ -96,12 +104,10 @@ class TUIDataProvider:
         events = self.memory.get_events()[-10:] if hasattr(self.memory, 'get_events') else []
         activities = []
         for e in events:
-            # Convert timestamp assuming iso format "YYYY-MM-DDTHH:MM:SS"
-            ts = e.timestamp.split("T")[-1][:8] if "T" in e.timestamp else e.timestamp
             activities.append(ActivityItem(
-                timestamp=ts,
+                timestamp=_local_time(e.timestamp),
                 kind=e.type,
-                label=e.metadata.get("action", "") or e.type.lower(),
+                label=e.metadata.get("action", "").split("(")[0] or e.type.lower(),
                 description=e.summary
             ))
 
@@ -121,7 +127,8 @@ class TUIDataProvider:
             active_failure=active_failure,
             active_failure_count=active_failure_count,
             relevant_files=relevant_files,
-            recent_activity=activities
+            recent_activity=activities,
+            verified=bool(state.verification and state.verification.success),
         )
 
     def get_context_data(self) -> ContextData:
@@ -188,7 +195,7 @@ class TUIDataProvider:
                     exists=exists
                 ))
 
-        attempts = [MemoryItemData("Attempt", a.action, a.result) for a in state.attempts]
+        attempts = [MemoryItemData("Attempt", a.action, a.result, success=a.success) for a in state.attempts]
         failures = [MemoryItemData("Failure", f.error_signature, f.summary, count=f.occurrence_count) for f in state.failures]
         discoveries = [MemoryItemData("Discovery", "fact", d.statement) for d in state.discoveries]
 
@@ -231,7 +238,7 @@ class TUIDataProvider:
         events = self.memory.get_events()[-limit:]
         return [
             EventItemData(
-                timestamp=e.timestamp.split("T")[-1][:8] if "T" in e.timestamp else e.timestamp,
+                timestamp=_local_time(e.timestamp),
                 kind=e.type,
                 summary=e.summary
             ) for e in events

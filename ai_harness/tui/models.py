@@ -31,6 +31,7 @@ class OverviewData:
     active_failure_count: int
     relevant_files: list[RelevantFileData]
     recent_activity: list[ActivityItem]
+    verified: bool = False
 
 @dataclass
 class ContextCandidateData:
@@ -64,6 +65,7 @@ class MemoryItemData:
     original_chars: Optional[int] = None
     preview: Optional[str] = None
     exists: Optional[bool] = None
+    success: bool = False
 
 @dataclass
 class MemoryData:

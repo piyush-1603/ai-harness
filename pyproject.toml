@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE.md"]
-dependencies = ["pydantic>=2", "textual"]
+dependencies = ["pydantic>=2", "textual>=2"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]

@@ -7,6 +7,7 @@ from textual.containers import Vertical, Horizontal
 
 from ai_harness.tui.widgets.navigation import NavigationWidget
 from ai_harness.tui.data import TUIDataProvider
+from ai_harness.tui.text import escape, fit, styled
 from ai_harness.tui.models import MemoryData, MemoryItemData
 
 _KIND_COLOR = {
@@ -93,45 +94,45 @@ class MemoryScreen(Screen):
                         marker = "›" if i == self._selected_idx else " "
                         col = _kind_color(item.kind)
                         kind_str = f"[{col}]{item.kind:<12}[/]"
-                        label = item.label[:38] if item.label else ""
+                        label = fit(item.label, 30, pad=True)
 
                         suffix = ""
                         if item.kind == "Failure" and item.count > 1:
                             suffix = f" [#e63946]×{item.count}[/]"
                         elif item.kind == "Attempt":
-                            result_col = "#52b788" if item.summary == "success" else "#e63946"
-                            suffix = f" [{result_col}]{item.summary or ''}[/]"
+                            result_col = "#52b788" if item.success else "#e63946"
+                            suffix = f" [{result_col}]{'ok' if item.success else 'failed'}[/]"
                         elif item.kind == "Artifact" and item.original_chars:
                             kb = item.original_chars // 1000
                             suffix = f" [#6c757d]{kb} KB[/]"
 
-                        yield Static(f"{marker} {kind_str} {label:<40}{suffix}")
+                        yield Static(styled(f"{marker} {kind_str} {label}{suffix}"))
 
                 with Vertical(classes="detail-pane"):
                     if items:
                         item = items[self._selected_idx % len(items)]
                         col = _kind_color(item.kind)
                         yield Static(f"[{col}]{item.kind}[/]\n", classes="header")
-                        yield Static(item.label + "\n", classes="accent")
+                        yield Static(styled(escape(item.label) + "\n"), classes="accent")
 
                         if item.kind == "Failure":
                             yield Static("Summary", classes="header")
-                            yield Static(item.summary + "\n", classes="muted")
+                            yield Static(styled(escape(item.summary) + "\n"), classes="muted")
                             yield Static("Occurrences", classes="header")
                             yield Static(f"×{item.count}\n")
 
                         elif item.kind == "Observation":
                             yield Static("Summary", classes="header")
-                            yield Static(item.summary + "\n", classes="muted")
+                            yield Static(styled(escape(item.summary) + "\n"), classes="muted")
 
                         elif item.kind == "Attempt":
                             yield Static("Result", classes="header")
-                            result_col = "#52b788" if item.summary == "success" else "#e63946"
-                            yield Static(f"[{result_col}]{item.summary or 'unknown'}[/]\n")
+                            result_col = "#52b788" if item.success else "#e63946"
+                            yield Static(styled(f"[{result_col}]{escape(item.summary or 'unknown')}[/]\n"))
 
                         elif item.kind == "Discovery":
                             yield Static("Statement", classes="header")
-                            yield Static(item.summary + "\n", classes="muted")
+                            yield Static(styled(escape(item.summary) + "\n"), classes="muted")
 
                         elif item.kind == "Artifact":
                             yield Static("Reference", classes="header")
@@ -147,7 +148,7 @@ class MemoryScreen(Screen):
                                 # Show first 3 lines of bounded preview only
                                 preview_lines = item.preview.splitlines()[:3]
                                 for line in preview_lines:
-                                    yield Static(line[:74], classes="muted")
+                                    yield Static(styled(fit(line, 74)), classes="muted")
 
         yield NavigationWidget(
             active_screen="Memory",

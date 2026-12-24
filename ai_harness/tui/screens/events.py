@@ -7,6 +7,7 @@ from textual.containers import Vertical
 
 from ai_harness.tui.widgets.navigation import NavigationWidget
 from ai_harness.tui.data import TUIDataProvider
+from ai_harness.tui.text import fit
 
 _KIND_COLOR: dict[str, str] = {
     "phase_changed":       "#4ea8de",
@@ -65,11 +66,8 @@ class EventsScreen(Screen):
             for e in events:
                 col = _kind_color(e.kind)
                 kind_str = e.kind[:18]
-                desc = e.summary or ""
-                if len(desc) > _DESC_MAX:
-                    desc = desc[:_DESC_MAX - 1] + "…"
                 log.write(
-                    f"[#6c757d]{e.timestamp}[/]  [{col}]{kind_str:<20}[/] [#6c757d]{desc}[/]"
+                    f"[#6c757d]{e.timestamp}[/]  [{col}]{kind_str:<20}[/] [#6c757d]{fit(e.summary, _DESC_MAX)}[/]"
                 )
             yield log
 
