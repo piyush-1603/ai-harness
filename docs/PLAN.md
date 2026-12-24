@@ -89,4 +89,11 @@ with a test run made before the agent starts.
 
 `benchmarks/live_eval.py` runs five small tasks with a real model and grades them with hidden tests. It is a
 smoke test for the harness, not a benchmark to quote: the tasks are tiny and written for this project.
-Still to do, and needing an API budget: a SWE-bench subset, compared with mini-SWE-agent on the same model.
+`benchmarks/swebench_run.py` runs the agent on a fixed random sample of SWE-bench Verified and writes patches for
+the official grader. It is tested on a small local image, not yet on real issues. Still to do: run it, and run
+mini-SWE-agent on the same issues and model.
+
+A review before the benchmark found ten ways to make the verifier accept a wrong fix (a fake `pytest.py`, changed
+pytest options, a `conftest.py` hidden by `.gitignore`, git flags that hide edits, and others). All are now rejected;
+`tests/test_cheating.py` keeps them that way. Still not detected: source code that special-cases a test, and changes
+inside ignored dependency folders such as `.venv`.

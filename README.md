@@ -200,6 +200,15 @@ Or run `.venv/bin/python -m pytest -q`. The suite includes deterministic model t
 
 This runs five small bug-fixing tasks and grades them with hidden tests the agent never sees. It also counts false success claims: runs the harness called verified that the hidden tests reject. The verifier is only as strong as the project's own tests, so these can happen. Results from a local model are in `benchmarks/results/`. The tasks are tiny and written for this project, so treat the score as a smoke test rather than a benchmark.
 
+For real GitHub issues, `benchmarks/swebench_run.py` runs the agent on SWE-bench Verified:
+
+```bash
+.venv/bin/python -m benchmarks.swebench_run --sample 3 --list          # chosen issues and the images to pull
+.venv/bin/python -m benchmarks.swebench_run --sample 3 --output /tmp/run1
+```
+
+The sample is random but always the same. The agent sees only the issue text and has no network. Patches are written to `predictions.jsonl` for grading with the official `swebench` package. No results are published yet.
+
 For focused interactive TUI checks:
 
 ```bash
@@ -227,7 +236,7 @@ The CLI entrypoint (`python -m ai_harness.main`) uses the following exit codes. 
   2. `VerificationEngine` independently verifies the workspace (`verified is True`).
   3. Workspace changes made during the run, including new untracked files. Edits that existed before the run are not counted.
   4. Valid Python syntax across modified files.
-  5. Existing test files, `conftest.py` and `pytest.ini` are unchanged (see `HARNESS_ALLOW_TEST_EDITS`).
+  5. Existing tests and test settings are unchanged (see `HARNESS_ALLOW_TEST_EDITS`). Settings include `conftest.py`, pytest options in any config file, the `test` script in `package.json`, and Makefiles when the test command uses `make`. New files that would replace pytest, such as `pytest.py`, are rejected too.
   6. A test command is configured or detected, and exits with code `0`. If pytest tests already failed before the run, it is enough to fix at least one and break none; the report names those that still fail. Without a test command, the result is `UNTESTED` and the exit code is `1`.
 - **`1` (Failure / Non-Zero)**: Any unverified outcome, including:
   - Verification failure (failing tests, syntax errors, regressions).
