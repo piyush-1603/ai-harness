@@ -73,7 +73,7 @@ class OverviewScreen(Screen):
                 act_lines = []
                 for act in data.recent_activity:
                     color = "#4ea8de"
-                    if "fail" in act.label.lower() or "error" in act.label.lower():
+                    if "fail" in act.label.lower() or ("error" in act.label.lower() and "(0 errors)" not in act.description):
                         color = "#e63946"
                     elif "recover" in act.label.lower():
                         color = "#ffb703"

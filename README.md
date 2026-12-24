@@ -2,6 +2,33 @@
 
 A Python coding-agent harness with a Textual terminal UI, a model-tool interaction loop, independent workspace verification, and structured failure recovery. Use the TUI to submit tasks against an external repository, or run the CLI and monitor its saved task state.
 
+![The terminal UI after a local 7B model fixed a bug and the harness verified it](docs/images/overview.svg)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Task([Task]) --> Loop
+    subgraph Harness
+        Loop[Agent loop] --> Context[Context<br/>repo index, memory, token budget]
+        Context --> Model[Model adapter<br/>native tool calls, retries, cost limit]
+        Model -->|one tool call| Tools[Tools<br/>read, edit, search, shell, tests]
+        Tools -->|result| Loop
+        Model -->|complete| Verifier[Independent verifier<br/>diff, syntax, protected tests, test run]
+        Verifier -->|failure evidence| Recovery[Recovery] --> Loop
+    end
+    Tools -.->|optional| Docker[(Docker sandbox)]
+    Verifier -.->|optional| Docker
+    Verifier -->|pass| Done([Verified change])
+```
+
+What sets it apart from a plain agent loop:
+
+- **It does not trust the model.** Work counts only if it changed something during the run, left existing tests alone and passes the test command.
+- **It is fair about old problems.** Tests that failed before the run are not blamed on the agent, and new failures are reported as regressions.
+- **It contains the agent.** Commands can run in a container with no network, no credentials and a read-only `.git`.
+- **It knows when to stop.** Loops, step limits and cost limits end a run, after checking whether the work is already correct.
+
 ---
 
 ## Prerequisites

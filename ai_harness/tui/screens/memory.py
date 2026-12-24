@@ -94,7 +94,7 @@ class MemoryScreen(Screen):
                         marker = "›" if i == self._selected_idx else " "
                         col = _kind_color(item.kind)
                         kind_str = f"[{col}]{item.kind:<12}[/]"
-                        label = fit(item.label, 30, pad=True)
+                        label = fit(item.label, 24, pad=True)
 
                         suffix = ""
                         if item.kind == "Failure" and item.count > 1:

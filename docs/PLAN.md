@@ -30,7 +30,7 @@ Goal: meet the hackathon problem statement (PS) with evidence, not claims.
 2. **Smarter agent** (done): message history, native tool calls, planning, loop detection, index refresh, test-command detection.
 3. **Engineering quality** (done): Docker sandbox, CI, `pyproject.toml`, legacy removal, real or removed GitHub auth, upstream credit.
 4. **Evaluation**: SWE-bench subset against mini-SWE-agent on the same model. Needs an API budget.
-5. **Presentation**: results table, architecture diagram, demo recording, README rewrite.
+5. **Presentation** (partly done): the README has a diagram and screenshot. Results table and demo recording follow Part 4.
 
 Part 4 depends on 1-3; running it earlier spends money measuring known bugs.
 
