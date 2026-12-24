@@ -3,6 +3,7 @@
 import json
 import subprocess
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -206,6 +207,40 @@ def server():
     httpd = HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield httpd
+    httpd.shutdown()
+    httpd.server_close()
+
+
+@pytest.mark.parametrize(
+    ("quota", "calls", "succeeds"),
+    [("PerMinute", 2, True), ("PerDay", 1, False)],
+)
+def test_gemini_limits_wait_as_told_or_stop_when_the_day_is_used_up(quota: str, calls: int, succeeds: bool):
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            seen.append(time.monotonic())
+            limited = len(seen) == 1
+            body = f"Quota GenerateRequests{quota}. Please retry in 0.2s." if limited else '{"choices": [{"message": {"content": "ok"}}]}'
+            self.send_response(429 if limited else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def log_message(self, *args):
+            pass
+
+    httpd = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    adapter = ModelAdapter(api_key="k", base_url=f"http://127.0.0.1:{httpd.server_port}", max_retries=3)
+    if succeeds:
+        assert adapter.call_model("hi") == "ok" and 1.1 < seen[1] - seen[0] < 1.9
+    else:
+        with pytest.raises(ModelAPIError, match="daily quota used up"):
+            adapter.call_model("hi")
+    assert len(seen) == calls
     httpd.shutdown()
     httpd.server_close()
 

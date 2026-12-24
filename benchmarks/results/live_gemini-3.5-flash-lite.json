@@ -1,0 +1,47 @@
+[
+  {
+    "task": "one_line",
+    "solved": true,
+    "claimed": true,
+    "status": "completed",
+    "steps": 8,
+    "tokens": 12451,
+    "seconds": 24.0
+  },
+  {
+    "task": "two_files",
+    "solved": true,
+    "claimed": true,
+    "status": "completed",
+    "steps": 10,
+    "tokens": 18136,
+    "seconds": 45.0
+  },
+  {
+    "task": "edge_case",
+    "solved": true,
+    "claimed": true,
+    "status": "completed",
+    "steps": 8,
+    "tokens": 13143,
+    "seconds": 28.3
+  },
+  {
+    "task": "new_function",
+    "solved": true,
+    "claimed": true,
+    "status": "completed",
+    "steps": 8,
+    "tokens": 14738,
+    "seconds": 36.3
+  },
+  {
+    "task": "shared_state",
+    "solved": true,
+    "claimed": true,
+    "status": "completed",
+    "steps": 9,
+    "tokens": 15786,
+    "seconds": 25.8
+  }
+]
