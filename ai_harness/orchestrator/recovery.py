@@ -32,7 +32,7 @@ class RecoveryManager:
         return hashlib.md5(text.encode()).hexdigest()
 
     def analyze_failure(self, failing_tests: list, stderr: str) -> RecoveryAdvice:
-        raw_sig = ",".join(sorted(failing_tests)) if failing_tests else stderr[:200]
+        raw_sig = ",".join(sorted(failing_tests)) if failing_tests else stderr[-2000:]  # the start is often a header that is the same for every failure
 
         # Empty signature edge case guard
         if not raw_sig.strip():

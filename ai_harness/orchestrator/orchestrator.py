@@ -196,7 +196,7 @@ class Orchestrator:
                 report = self.verifier.verify(workspace_dir=task_spec.workspace_dir, test_command=task_spec.test_command)
                 self.memory_manager.set_verification(verification_from_report(report))
             verified = bool(report and report.is_verified)
-            self.memory_manager.set_status(TaskStatus.DONE if verified else TaskStatus.BLOCKED)
+            self.memory_manager.set_status(TaskStatus.DONE if verified else TaskStatus.FAILED if status == "error" else TaskStatus.BLOCKED)
             return finish(
                 "completed" if verified else status,
                 completion_message=f"{reason}, but the changes pass verification." if verified else None,
@@ -259,16 +259,8 @@ class Orchestrator:
                             action="model_call",
                         )
                     )
-                    self.memory_manager.set_status(TaskStatus.FAILED)
                     self.memory_manager.set_current_errors([str(e)])
-                    return finish(
-                        status="error",
-                        last_error=self.last_error,
-                        verified=False,
-                        verification_report=latest_verification_report,
-                        verification_error=latest_verification_error,
-                        failure_classification=FailureClassification.RATE_LIMIT,
-                    )
+                    return stop_early("error", self.last_error, FailureClassification.RATE_LIMIT)
 
                 # If mock responses are exhausted during recovery, terminate cleanly as failed
                 if (
@@ -291,10 +283,7 @@ class Orchestrator:
                         summary=f"ModelAPIError: {e}",
                     )
                 )
-                return finish(
-                    status="error",
-                    last_error=self.last_error,
-                )
+                return stop_early("error", self.last_error)
             except ModelParseError as e:
                 p_tok, c_tok = self._record_usage()
                 prompt_tokens_accum += p_tok
@@ -427,6 +416,7 @@ class Orchestrator:
 
                 # Check escalation or recovery bounds
                 if advice.decision == RecoveryDecision.ESCALATE or recovery_count >= max_recoveries:
+                    self.memory_manager.set_status(TaskStatus.FAILED)
                     return finish(
                         status="failed",
                         completion_message=decision.message,

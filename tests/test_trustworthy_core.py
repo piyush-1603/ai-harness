@@ -111,7 +111,7 @@ def test_tampering_with_tests_is_rejected_and_explained(ws: Path, command: str, 
     report, prompts = run(ws, [tool("run_bash", command=command), DONE, tool("git_status")])
     assert not report["verified"]
     assert report["verification_report"].failure_classification == FailureClassification.TESTS_MODIFIED
-    assert f"protected test files were changed: {path}" in prompts[2]
+    assert f"protected tests or test settings were changed: {path}" in prompts[2]
 
 
 def test_new_test_files_are_allowed_and_edits_can_be_opted_in(ws: Path):

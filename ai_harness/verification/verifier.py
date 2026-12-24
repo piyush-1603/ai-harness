@@ -10,7 +10,9 @@ Validates candidate fixes against real evidence:
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import hashlib
+import json
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -36,13 +38,18 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 EXCLUDES = [f":(exclude,glob)**/{d}/**" for d in sorted((NOISE_DIRS - {".git"}) | {".harness"})]
 TEST_DIRS = {"test", "tests", "__tests__", "spec"}
 TEST_NAME = re.compile(r"^test_.*|.*(_test|\.test|\.spec)\.\w+$|.*Tests?\.(java|kt|cs)$")
-TEST_CONFIGS = {"conftest.py", "pytest.ini"}
+TEST_CONFIGS = {"conftest.py", "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "sitecustomize.py", "usercustomize.py"}
+# At the workspace root these are imported instead of the installed package.
+SHADOWS = {"pytest", "_pytest", "pluggy", "unittest"}
+SETTINGS_SECTION = re.compile(r"^\s*\[+\s*(?:tool\s*\]|[^\]\n]*pytest).*?(?=^\s*\[|\Z)|^\s*tool\s*\..*?$", re.M | re.S)
+MAKEFILES = {"GNUmakefile", "makefile", "Makefile"}
 
 
 @dataclass
 class Snapshot:
     tree: str
     nested_repos: frozenset[str] = frozenset()
+    ignored_configs: dict[str, str] = field(default_factory=dict)
 
 
 def _git(workspace: Path, *args: str, env: Optional[dict[str, str]] = None) -> str:
@@ -66,8 +73,19 @@ def take_snapshot(workspace: Path) -> Snapshot:
         if index.exists():
             shutil.copy2(index, env["GIT_INDEX_FILE"])
         # Nested repositories without commits cannot be added, so they are tracked by name.
-        _git(workspace, "add", "-A", "--", ".", *EXCLUDES, *(f":(exclude,literal){n}" for n in nested), env=env)
-        return Snapshot(_git(workspace, "write-tree", env=env).strip(), nested)
+        add = ("add", "-A", "--", ".", *EXCLUDES, *(f":(exclude,literal){n}" for n in nested))
+        _git(workspace, *add, env=env)
+        # Rebuilding the index drops assume-unchanged and skip-worktree flags, which would hide edits.
+        _git(workspace, "read-tree", _git(workspace, "write-tree", env=env).strip(), env=env)
+        _git(workspace, *add, env=env)
+        return Snapshot(_git(workspace, "write-tree", env=env).strip(), nested, ignored_test_configs(workspace))
+
+
+def ignored_test_configs(workspace: Path) -> dict[str, str]:
+    """Hashes test configuration that .gitignore keeps out of the tree but the test run still loads."""
+    names = [f":(glob)**/{name}" for name in sorted(TEST_CONFIGS)] + [f":(glob){s}{end}" for s in sorted(SHADOWS) for end in (".py", "/**")]
+    paths = _git(workspace, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", *names, *EXCLUDES).split("\0")
+    return {p: hashlib.sha256((workspace / p).read_bytes()).hexdigest() for p in paths if p and (workspace / p).is_file()}
 
 
 def head_snapshot(workspace: Path) -> Snapshot:
@@ -94,9 +112,22 @@ def failed_pytest_ids(output: str) -> Optional[set[str]]:
 def is_protected_test(status: str, path: str) -> bool:
     """Existing tests may not change; test configuration may not change or appear."""
     p = PurePosixPath(path)
-    if p.name in TEST_CONFIGS:
+    if p.name in TEST_CONFIGS or (status == "A" and p.parts[0].removesuffix(".py") in SHADOWS):
         return True
     return status != "A" and (bool(TEST_NAME.match(p.name)) or bool(TEST_DIRS & set(p.parts[:-1])))
+
+
+def test_settings(name: str, text: str) -> object:
+    """The part of a shared project file that decides which tests run and how."""
+    if name in ("pyproject.toml", "setup.cfg", "tox.ini"):
+        return [section.strip() for section in SETTINGS_SECTION.findall(text)]
+    if name == "package.json":
+        try:
+            package = json.loads(text)
+            return [package.get("scripts", {}).get(k) for k in ("pretest", "test", "posttest")] + [package.get(k) for k in ("jest", "mocha", "ava")]
+        except (ValueError, AttributeError):
+            return text
+    return text if name in MAKEFILES else None
 
 
 class VerificationEngine:
@@ -272,7 +303,19 @@ class VerificationEngine:
         # ---------------------------------------------------------------------
         # 3. Existing tests must be left alone
         # ---------------------------------------------------------------------
-        protected = sorted(p for p, status in changes.items() if is_protected_test(status, p))
+        def settings_changed(path: str, status: str) -> bool:
+            name = PurePosixPath(path).name
+            if name in MAKEFILES and not re.search(r"\bmake\b", test_command or ""):
+                return False
+            before = "" if status == "A" else _git(ws_path, "show", f"{baseline.tree}:./{path}")
+            after = "" if status == "D" else _git(ws_path, "show", f"{current.tree}:./{path}")
+            return test_settings(name, before) != test_settings(name, after)
+
+        ignored = baseline.ignored_configs.items() ^ current.ignored_configs.items() if self._baseline else set()
+        protected = sorted(
+            {p for p, _ in ignored}
+            | {p for p, status in changes.items() if is_protected_test(status, p) or settings_changed(p, status)}
+        )
         if protected and not self.allow_test_edits:
             return VerificationReport(
                 status=VerificationStatus.FAILED,
@@ -285,7 +328,7 @@ class VerificationEngine:
                 failure_classification=FailureClassification.TESTS_MODIFIED,
                 syntax_valid=True,
                 summary=(
-                    f"Verification failed: protected test files were changed: {', '.join(protected)}. "
+                    f"Verification failed: protected tests or test settings were changed: {', '.join(protected)}. "
                     "Restore their original content, fix the source code instead, and put new tests in new files."
                 ),
             )
