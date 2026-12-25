@@ -132,23 +132,27 @@ class ModelAdapter:
             status = e.code
             retry_after = str((e.headers or {}).get("Retry-After") or "")
             try:
-                detail = e.read(400).decode("utf-8", errors="replace").replace(self.api_key or "\0", "[key]").strip()
+                detail = e.read(4000).decode("utf-8", errors="replace").replace(self.api_key or "\0", "[key]").strip()
                 e.close()
             except Exception:
                 detail = ""
             if status in (401, 403):
                 raise ModelAPIError("Authentication failed: invalid or unauthorized API key (HTTP 401/403)", status_code=status) from None
             elif status == 429:
+                if "PerDay" in detail:
+                    raise ModelAPIError("Rate limit exceeded (HTTP 429): daily quota used up", status_code=429) from None
+                # Gemini gives the delay only in the body, as "Please retry in 13.9s."
+                hint = re.search(r"retry in ([\d.]+)s", detail)
                 raise ModelAPIError(
                     "Rate limit exceeded (HTTP 429)",
                     status_code=429,
                     retryable=True,
-                    retry_after=float(retry_after) if retry_after.isdecimal() else None,
+                    retry_after=float(retry_after) if retry_after.isdecimal() else float(hint[1]) + 1 if hint else None,
                 ) from None
             elif status >= 500:
                 raise ModelAPIError(f"Model server error (HTTP {status})", status_code=status, retryable=True) from None
             else:
-                raise ModelAPIError(f"Model API error (HTTP {status}): {detail}", status_code=status) from None
+                raise ModelAPIError(f"Model API error (HTTP {status}): {detail[:400]}", status_code=status) from None
         except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError) as e:
             raise ModelAPIError(f"Connection failure to model endpoint: {type(e).__name__}", retryable=True) from None
         except Exception as e:

@@ -17,6 +17,9 @@ class DockerSandbox:
     image: str
     network: str = "none"
     memory: str = "4g"
+    workdir: str = "/workspace"
+    platform: str = ""
+    search_path: str = ""
 
     @classmethod
     def from_env(cls, image: Optional[str] = None) -> "Optional[DockerSandbox]":
@@ -34,6 +37,8 @@ class DockerSandbox:
     def argv(self, command: str, cwd: str, name: str) -> list[str]:
         return [
             "docker", "run", "--rm", "--init", "--pull", "never", "--name", name,
+            *(["--platform", self.platform] if self.platform else []),
+            *(["--env", f"PATH={self.search_path}"] if self.search_path else []),
             "--network", self.network,
             "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges",
@@ -42,9 +47,9 @@ class DockerSandbox:
             "--user", f"{os.getuid()}:{os.getgid()}",
             "--env", "HOME=/tmp",
             "--env", "PYTHONDONTWRITEBYTECODE=1",
-            "--mount", f"type=bind,src={cwd},dst=/workspace",
-            "--mount", f"type=bind,src={cwd}/.git,dst=/workspace/.git,readonly",
-            "--workdir", "/workspace",
+            "--mount", f"type=bind,src={cwd},dst={self.workdir}",
+            "--mount", f"type=bind,src={cwd}/.git,dst={self.workdir}/.git,readonly",
+            "--workdir", self.workdir,
             "--entrypoint", "sh",
             self.image, "-c", command,
         ]  # fmt: skip

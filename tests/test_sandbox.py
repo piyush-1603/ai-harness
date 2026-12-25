@@ -1,5 +1,6 @@
 """Runs real containers and tries to break out of them. Skipped when Docker or the image is unavailable."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -8,9 +9,11 @@ from pathlib import Path
 
 import pytest
 
+from ai_harness.orchestrator.model_adapter import ModelAdapter
 from ai_harness.tools.registry import ToolEngine
 from ai_harness.tools.sandbox import DockerSandbox
 from ai_harness.verification.verifier import VerificationEngine
+from benchmarks.swebench_run import solve
 
 IMAGE = "python:3.12-slim"
 available = bool(shutil.which("docker")) and subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True).returncode == 0
@@ -95,3 +98,22 @@ def test_file_tools_stay_inside_the_workspace_and_out_of_git(ws: Path):
     assert not engine.edit_file(".git/config", "[core]", "[x]").success
     assert (ws / ".git" / "config").read_text() == config
     assert engine.write_file(".gitignore", "x").success
+
+
+@needs_docker
+def test_benchmark_solves_the_repository_inside_an_image(ws: Path, tmp_path: Path):
+    """The SWE-bench flow on a small image: copy the repository out, fix it in place, and return an applicable patch."""
+    (tmp_path / "Dockerfile").write_text(f"FROM {IMAGE}\nCOPY repo /testbed\n")
+    image = "ai-harness-test-image"
+    subprocess.run(["docker", "build", "-q", "-t", image, str(tmp_path)], check=True, capture_output=True)
+    try:
+        replies = [
+            {"tool_name": "run_bash", "tool_args": {"command": "test $PWD = /testbed && sed -i 's/a - b/a + b/' calc.py && python3 test_calc.py"}},
+            {"action": "complete", "message": "done"},
+        ]
+        model = ModelAdapter(mock_mode=True, mock_responses=[json.dumps(r) for r in replies])
+        result = solve("demo", "add is wrong", DockerSandbox(image, workdir="/testbed"), tmp_path / "out", model, 5)
+    finally:
+        subprocess.run(["docker", "rmi", image], check=True, capture_output=True)
+    subprocess.run(["git", "apply", "-"], input=result["model_patch"], text=True, cwd=ws, check=True)
+    assert "a + b" in (ws / "calc.py").read_text() and result["status"] == "completed" and result["steps"] == 2
