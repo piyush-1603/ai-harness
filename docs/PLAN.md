@@ -90,8 +90,9 @@ with a test run made before the agent starts.
 `benchmarks/live_eval.py` runs five small tasks with a real model and grades them with hidden tests. It is a
 smoke test for the harness, not a benchmark to quote: the tasks are tiny and written for this project.
 `benchmarks/swebench_run.py` runs the agent on a fixed random sample of SWE-bench Verified and writes patches for
-the official grader. It is tested on a small local image, not yet on real issues. Still to do: run it, and run
-mini-SWE-agent on the same issues and model.
+the official grader. A three-issue pilot solved 0/3, as did mini-SWE-agent (`benchmarks/results/swebench_pilot.md`).
+It exposed a loop of re-reading the same lines, now fixed. Still to do: a comparison on new issues with a stronger
+model, more steps and the same hand-in rule for both agents.
 
 A review before the benchmark found ten ways to make the verifier accept a wrong fix (a fake `pytest.py`, changed
 pytest options, a `conftest.py` hidden by `.gitignore`, git flags that hide edits, and others). All are now rejected;

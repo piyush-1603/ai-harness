@@ -207,7 +207,7 @@ For real GitHub issues, `benchmarks/swebench_run.py` runs the agent on SWE-bench
 .venv/bin/python -m benchmarks.swebench_run --sample 3 --output /tmp/run1
 ```
 
-The sample is random but always the same. The agent sees only the issue text and has no network. Patches are written to `predictions.jsonl` for grading with the official `swebench` package. No results are published yet.
+The sample is random but always the same. The agent sees only the issue text and has no network. Patches are written to `predictions.jsonl` for grading with the official `swebench` package. A three-issue pilot with a small free model solved 0/3, as did mini-SWE-agent; see `benchmarks/results/swebench_pilot.md`.
 
 For focused interactive TUI checks:
 

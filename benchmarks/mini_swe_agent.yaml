@@ -1,0 +1,9 @@
+# Applied on top of mini-SWE-agent's own swebench.yaml, so both agents run under the same conditions.
+agent:
+  step_limit: 50
+environment:
+  run_args: ["--rm", "--network", "none", "--platform", "linux/amd64", "--memory", "4g"]
+  timeout: 180
+model:
+  model_name: gemini/gemini-3.5-flash-lite
+  cost_tracking: ignore_errors

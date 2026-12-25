@@ -101,6 +101,9 @@ def main() -> None:
     for instance_id in ids:
         sandbox = DockerSandbox(image_name(instance_id), workdir="/testbed", platform="linux/amd64", search_path=CONDA_PATH)
         result = solve(instance_id, issues[instance_id], sandbox, folder, ModelAdapter(), args.max_steps)
+        if result["status"] == "error":
+            # The provider failed, not the agent, so this issue must not be graded.
+            raise SystemExit(f"Stopped at {instance_id}, which was not recorded: {result['last_error']}")
         with (folder / "predictions.jsonl").open("a") as predictions:
             predictions.write(json.dumps(result) + "\n")
         print({k: v for k, v in result.items() if k != "model_patch"}, f"patch: {len(result['model_patch'])} characters", flush=True)
