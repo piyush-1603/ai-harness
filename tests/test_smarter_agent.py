@@ -137,6 +137,36 @@ def test_loops_are_warned_about_then_stopped(ws: Path, provider, cycle: list):
     assert warned == [False] * 4 + [True] * 4
 
 
+def test_rereading_the_same_lines_in_new_ranges_is_a_loop(ws: Path, provider):
+    """Seen on a real Django issue: 50 steps of slightly different ranges of one file, and no edit."""
+    (ws / "long.py").write_text("".join(f"x{i} = {i}\n" for i in range(100)))
+    ranges = [("read_file", {"path": "long.py", "start_line": 1 + i % 7, "end_line": 60 - i}) for i in range(30)]
+    report, requests, _ = run(ws, provider, ranges, step_limit=30)
+    assert (report["failure_classification"], len(requests)) == ("LOOP_DETECTED", 13)
+    assert "You already have this" not in requests[1]["messages"][-2]["content"]
+    assert "You already have this" in requests[2]["messages"][-2]["content"]
+    assert "REPEATED ACTIONS" in requests[4]["messages"][-1]["content"]
+
+
+def test_rereading_is_fine_when_the_lines_are_new_or_changed(ws: Path, provider):
+    (ws / "long.py").write_text("".join(f"x{i} = {i}\n" for i in range(100)))
+    part = lambda a, b: ("read_file", {"path": "long.py", "start_line": a, "end_line": b})  # noqa: E731
+    shell_edit = ("run_bash", {"command": "sed -i.bak 's/x5 = 5/x5 = 6/' long.py"})
+    script = [part(1, 50), part(40, 60), shell_edit, part(1, 50), FIX, part(1, 50), DONE]
+    report, requests, _ = run(ws, provider, script)
+    assert report["verified"] and "You already have this" not in json.dumps(requests)
+
+
+def test_the_task_comes_first_and_the_last_message_is_only_status(ws: Path, provider):
+    _, requests, _ = run(ws, provider, [("read_file", {"path": "calc.py"}), FIX, DONE])
+    first, later = requests[0]["messages"], requests[2]["messages"]
+    assert "fix add" in first[-1]["content"]
+    assert "fix add" in later[1]["content"] and "fix add" not in later[-1]["content"]
+    assert "RECENT OBSERVATIONS\n(None)" in later[-1]["content"]
+    assert "No file has been edited yet" in requests[1]["messages"][-1]["content"]
+    assert "Step 3 of 20. Files changed so far: calc.py." in later[-1]["content"]
+
+
 def test_edit_and_test_cycles_are_not_loops(ws: Path, provider):
     script = []
     for i in range(6):

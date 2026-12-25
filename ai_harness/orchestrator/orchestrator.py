@@ -58,6 +58,7 @@ logger = logging.getLogger(__name__)
 
 LOOP_WARN_TURNS = 4
 LOOP_STOP_TURNS = 8
+STALE_STOP_TURNS = 12
 
 
 @dataclass
@@ -67,6 +68,7 @@ class Turn:
     call: ToolCall
     result: ToolResult
     message: Optional[dict[str, Any]] = None
+    stale: bool = False
 
     @property
     def key(self) -> str:
@@ -76,6 +78,8 @@ class Turn:
     def text(self) -> str:
         r = self.result
         body = "\n".join(part for part in (r.error, r.output) if part)
+        if self.stale:
+            body = f"[You already have this from an earlier call, and nothing changed since. Use it instead of asking again.]\n{body}"
         return body if r.success else f"FAILED (exit code {r.exit_code})\n{body}"
 
     def to_messages(self, text: str) -> list[dict[str, Any]]:
@@ -95,6 +99,24 @@ def repeating_turns(signatures: list[str], window: int) -> bool:
     recent = signatures[-window:]
     distinct = set(recent)
     return len(recent) == window and len(distinct) <= 2 and all(recent.count(s) > 1 for s in distinct)
+
+
+def adds_nothing(turn: Turn, history: list[Turn]) -> bool:
+    """True when earlier calls since the last edit already returned everything this one did."""
+    edits = [i for i, t in enumerate(history) if t.result.success and t.call.tool_name in (ToolName.EDIT_FILE, ToolName.WRITE_FILE)]
+    known = history[edits[-1] + 1 :] if edits else history
+    if any(t.key == turn.key and t.result.output == turn.result.output and t.result.error == turn.result.error for t in known):
+        return True
+    if turn.call.tool_name != ToolName.READ_FILE or not turn.result.success:
+        return False
+    path = posixpath.normpath(str(turn.call.tool_args["path"]))
+    seen = {
+        line
+        for t in known
+        if t.call.tool_name == ToolName.READ_FILE and posixpath.normpath(str(t.call.tool_args.get("path"))) == path
+        for line in t.result.output.splitlines()
+    }
+    return seen.issuperset(turn.result.output.splitlines())
 
 
 class OrchestratorConfig(BaseModel):
@@ -142,7 +164,6 @@ class Orchestrator:
             task_id=task_spec.issue_id,
             task=task_spec.issue_description,
         )
-        self.memory_manager.set_hypothesis(f"Investigating: {task_spec.issue_description}")
         self.memory_manager.set_phase(Phase.PLAN)
 
         scanner = RepositoryScanner()
@@ -213,15 +234,23 @@ class Orchestrator:
             if repeating_turns(signatures, LOOP_STOP_TURNS):
                 reason = f"Stopped after {LOOP_STOP_TURNS} turns repeating the same actions with the same results"
                 return stop_early("failed", reason, FailureClassification.LOOP_DETECTED)
+            if len(history) >= STALE_STOP_TURNS and all(t.stale for t in history[-STALE_STOP_TURNS:]):
+                reason = f"Stopped after {STALE_STOP_TURNS} turns that only asked for known information"
+                return stop_early("failed", reason, FailureClassification.LOOP_DETECTED)
             step_count += 1
             self.n_calls = step_count
             self.memory_manager.increment_iteration()
 
             # 1. Build context from MemoryManager and accumulated interaction state
             profile = self.context_policy.evaluate(self.memory_manager, repo_index=repo_index)
+            context_config = profile.to_context_config()
+            if history:  # the conversation already shows these
+                context_config.max_observations = 0
+                context_config.include_successful_attempts = False
+                context_config.include_telemetry = False
             budget_result = self.context_budgeter.fit(
                 state=self.memory_manager,
-                config=profile,
+                config=context_config,
                 repository_index=repo_index,
             )
             messages = self._build_messages(
@@ -231,7 +260,9 @@ class Orchestrator:
                 max_history_chars=(budget_result.max_tokens - budget_result.estimated_tokens_after) * DEFAULT_CHARS_PER_TOKEN,
                 verification_failure=last_verification_failure,
                 invalid_reply=invalid_reply,
-                looping=repeating_turns(signatures, LOOP_WARN_TURNS),
+                looping=repeating_turns(signatures, LOOP_WARN_TURNS) or sum(t.stale for t in history[-6:]) >= 3,
+                progress=f"Step {step_count} of {max_steps}. "
+                + (f"Files changed so far: {', '.join(files_modified)}." if files_modified else "No file has been edited yet."),
             )
 
             # 2. Query model and parse decision
@@ -491,8 +522,9 @@ class Orchestrator:
                 else:
                     tool_result = self.tool_engine.execute(decision)
                 turn = Turn(decision, tool_result, getattr(self.model_adapter, "last_message", None))
-                history.append(turn)
                 signatures.append(f"{turn.key}{re.sub(r'[0-9]+[.][0-9]+', '', turn.text)}")
+                turn.stale = adds_nothing(turn, history)
+                history.append(turn)
                 if decision.tool_name == ToolName.RUN_BASH or (
                     tool_result.success and decision.tool_name in (ToolName.EDIT_FILE, ToolName.WRITE_FILE)
                 ):
@@ -636,10 +668,13 @@ RULES:
         verification_failure: Optional[dict[str, Any]] = None,
         invalid_reply: Optional[str] = None,
         looping: bool = False,
+        progress: str = "",
     ) -> list[dict[str, Any]]:
         """Stable content first (rules, past turns), then one message with the current state."""
         turns, omitted = self._history_messages(history, max_history_chars)
-        state = ["# CURRENT STATE", context_text]
+        if turns:
+            context_text = context_text.replace(f"## TASK\n{task_spec.issue_description}\n\n", "", 1)
+        state = ["# STATUS UPDATE (the task is in the first message)" if turns else "# CURRENT STATE", context_text]
         if omitted:
             state.append(f"({omitted} older tool calls were left out to save space. Read files again if you need them.)")
         if verification_failure:
@@ -657,10 +692,13 @@ RULES:
         if invalid_reply:
             state.append(f"## INVALID RESPONSE\nYour last reply was not executed. {invalid_reply}")
         if looping:
-            state.append("## REPEATED ACTIONS\nYour recent turns repeat the same actions with the same results. Try something different.")
-        state.append("What is your next action?")
+            state.append(
+                "## REPEATED ACTIONS\nYour recent calls returned nothing new. Do not read or search the same places again. "
+                "Use what is in the conversation: edit the code, or run a script that tests your idea."
+            )
+        state.append(f"{progress}\nContinue from the last result above." if turns else f"{progress}\nWhat is your next action?")
 
-        opening = [{"role": "user", "content": "Work on the task. The latest message holds the task and current state."}]
+        opening = [{"role": "user", "content": f"# TASK\n{task_spec.issue_description}"}]
         return [
             {"role": "system", "content": self._system_prompt(task_spec)},
             *(opening + turns if turns else []),

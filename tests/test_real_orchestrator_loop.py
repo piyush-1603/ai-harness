@@ -365,7 +365,6 @@ class TestRealOrchestrationLoop(unittest.TestCase):
             sp = report["scratchpad"]
             self.assertIsNotNone(sp)
             self.assertIn("Verify no StubContext", sp.task_summary)
-            self.assertIn("Verify no StubContext", sp.hypothesis)
             self.assertIn("sample.py", sp.identified_files)
             self.assertTrue(len(sp.attempt_history) > 0)
             self.assertIn("read_file", sp.attempt_history[0])
