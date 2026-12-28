@@ -9,6 +9,7 @@ import argparse
 import json
 import logging
 import random
+import shutil
 import subprocess
 import time
 import urllib.parse
@@ -45,6 +46,8 @@ def load_issues() -> dict[str, str]:
 
 def copy_repository(sandbox: DockerSandbox, target: Path) -> None:
     """Copies the image's repository to the host, where the harness edits it and mounts it back."""
+    if target.exists():
+        shutil.rmtree(target)
     platform = ["--platform", sandbox.platform] if sandbox.platform else []
     container = subprocess.run(
         ["docker", "create", "--pull", "never", *platform, sandbox.image], check=True, capture_output=True, text=True
@@ -89,6 +92,7 @@ def main() -> None:
     parser.add_argument("--list", action="store_true", help="Print the chosen ids and their Docker images, then stop.")
     parser.add_argument("--output", type=Path, default=Path("swebench-run"), help="New folder for workspaces and predictions.jsonl.")
     parser.add_argument("--max-steps", type=int, default=50)
+    parser.add_argument("--resume", action="store_true", help="Skip issues already recorded in predictions.jsonl.")
     args = parser.parse_args()
     issues = load_issues()
     # Shuffling once keeps earlier picks when --sample grows, so finished runs stay part of the sample.
@@ -97,14 +101,18 @@ def main() -> None:
         print("\n".join(f"{i} {image_name(i)}" for i in ids))
         return
     folder = args.output.resolve()
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=args.resume)
+    pred_file = folder / "predictions.jsonl"
+    done_ids = {json.loads(line)["instance_id"] for line in pred_file.read_text().splitlines() if line.strip()} if args.resume and pred_file.exists() else set()
     for instance_id in ids:
+        if instance_id in done_ids:
+            continue
         sandbox = DockerSandbox(image_name(instance_id), workdir="/testbed", platform="linux/amd64", search_path=CONDA_PATH)
         result = solve(instance_id, issues[instance_id], sandbox, folder, ModelAdapter(), args.max_steps)
         if result["status"] == "error":
             # The provider failed, not the agent, so this issue must not be graded.
             raise SystemExit(f"Stopped at {instance_id}, which was not recorded: {result['last_error']}")
-        with (folder / "predictions.jsonl").open("a") as predictions:
+        with pred_file.open("a") as predictions:
             predictions.write(json.dumps(result) + "\n")
         print({k: v for k, v in result.items() if k != "model_patch"}, f"patch: {len(result['model_patch'])} characters", flush=True)
 
